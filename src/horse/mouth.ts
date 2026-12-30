@@ -15,7 +15,7 @@ const FROM: [number, number, number] = [0, 1.6, 1.1];
 /** The smile line, as painted on every horse. */
 const smileAt = (x: number): number => -0.62 + 0.42 * x * x + 0.05 * Math.cos(x * 6);
 /** Half as wide as the open mouth, and how far it opens at the middle. */
-const WIDE = 0.8, DEEP = 0.94;
+const WIDE = 0.8, DEEP = 0.7;
 /** The open mouth: a gently curved upper edge with the corners up, a round bowl below. */
 const upper = (x: number): number => -0.29 + 0.17 * (x / WIDE) ** 2;
 const lower = (x: number): number => upper(x) - DEEP * Math.max(0, 1 - Math.abs(x / WIDE) ** 2.3) ** 0.62;
@@ -34,20 +34,22 @@ interface Tooth {
   fat: number;
   tilt: number;
 }
-/** Two big ones in front, smaller beside them; no two quite the same. */
+/** A neat row that follows the smile. They stay lower than the lips, so none ever sticks out. */
 const TEETH: Tooth[] = [
-  { x: -0.15, w: 0.148, long: 0.49, fat: 0.026, tilt: 0.025 },
-  { x: 0.15, w: 0.148, long: 0.48, fat: 0.0265, tilt: -0.03 },
-  { x: -0.405, w: 0.112, long: 0.385, fat: 0.022, tilt: -0.03 },
-  { x: 0.405, w: 0.112, long: 0.395, fat: 0.022, tilt: 0.045 },
-  { x: -0.603, w: 0.088, long: 0.3, fat: 0.017, tilt: -0.05 },
-  { x: 0.603, w: 0.088, long: 0.29, fat: 0.017, tilt: 0.04 },
+  { x: -0.119, w: 0.119, long: 0.345, fat: 0.0095, tilt: 0.012 },
+  { x: 0.119, w: 0.119, long: 0.345, fat: 0.0095, tilt: -0.012 },
+  { x: -0.337, w: 0.101, long: 0.315, fat: 0.009, tilt: -0.01 },
+  { x: 0.337, w: 0.101, long: 0.315, fat: 0.009, tilt: 0.01 },
+  { x: -0.519, w: 0.083, long: 0.27, fat: 0.008, tilt: -0.02 },
+  { x: 0.519, w: 0.083, long: 0.27, fat: 0.008, tilt: 0.02 },
+  { x: -0.661, w: 0.061, long: 0.2, fat: 0.0065, tilt: -0.02 },
+  { x: 0.661, w: 0.061, long: 0.2, fat: 0.0065, tilt: 0.02 },
 ];
 /** How far the gum reaches over the teeth: high in the middle of a tooth, a little point between two. */
 const gumAt = (x: number): number => {
   let near = 0;
   for (const t of TEETH) near = Math.max(near, 1 - ((x - t.x) / t.w) ** 2);
-  return lerp(0.14, 0.062, near) * (1 - 0.65 * smoothstep(Math.abs(x), 0.65, 0.76));
+  return lerp(0.1, 0.045, near) * (1 - 0.65 * smoothstep(Math.abs(x), 0.65, 0.76));
 };
 const FOAM = 260;
 
@@ -156,7 +158,7 @@ export class Mouth {
         s.value('gum', Math.max(1 - smoothstep(hi - y, 0.12, 0.34), 0.7 - 0.7 * smoothstep(y - lo, 0, 0.12)));
       }
       s.weave(NX + 1, NY + 1);
-      const c = at(0, -1.2, -0.052);
+      const c = at(0, -1.0, -0.052);
       mesh(s.geometry(), opens(new THREE.MeshStandardMaterial({ roughness: 0.5, envMapIntensity: 0.25 }), 'in', (sh) => {
         sh.uniforms.uTongue = { value: c };
         sh.vertexShader = sh.vertexShader
@@ -274,7 +276,7 @@ export class Mouth {
       const NX = 72, NY = 8, s = new Sheet(), wide = 0.755;
       for (let i = 0; i <= NX; i++) for (let j = 0; j <= NY; j++) {
         const x = (i / NX * 2 - 1) * wide, v = Math.sin((j / NY) * Math.PI / 2), long = gumAt(x);
-        const end = smoothstep(Math.abs(x), 0.6, wide), thick = 0.0205 * (1 - 0.9 * end) * (0.62 + 0.38 * smoothstep(v, 0, 0.45)), tuck = 0.03 * (1 - end);
+        const end = smoothstep(Math.abs(x), 0.6, wide), thick = 0.0085 * (1 - 0.9 * end) * (0.62 + 0.38 * smoothstep(v, 0, 0.45)), tuck = 0.03 * (1 - end);
         s.point(at(x, upper(x) + tuck - v * (long + tuck), 0.002 + thick * Math.sqrt(Math.max(0, 1 - v ** 3))), at(x, smileAt(x), -0.006));
       }
       s.weave(NX + 1, NY + 1, false, true);
@@ -376,7 +378,8 @@ export class Mouth {
         if (n.z < 0) n.negate();
         if (!looks.has(color)) looks.set(color, new THREE.MeshStandardMaterial({ color, roughness: geo === crumb ? 0.85 : 0.32, emissive: color, emissiveIntensity: 0.1 }));
         const o = new THREE.Mesh(geo, looks.get(color));
-        o.position.copy(pt).addScaledVector(n, 0.002);
+        o.position.copy(pt).addScaledVector(n, 0.0005);
+        o.scale.set(0.8, 0.8, 0.6);
         o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
         o.rotateZ(turn);
         o.visible = false;
@@ -428,7 +431,7 @@ export class Mouth {
         s.quadraticCurveTo(0.06 * (Math.cos(a) + Math.cos(b)), 0.06 * (Math.sin(a) + Math.sin(b)), Math.cos(b), Math.sin(b));
       }
       const flat = new THREE.ShapeGeometry(s, 8), white = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false, side: THREE.DoubleSide });
-      for (const [x, y, size, from] of [[-0.22, -0.5, 0.034, 0.1], [0.46, -0.42, 0.028, 0.42], [0.1, -0.74, 0.024, 0.62], [-0.52, -0.42, 0.022, 0.85]] as const) {
+      for (const [x, y, size, from] of [[-0.22, -0.5, 0.034, 0.1], [0.46, -0.42, 0.028, 0.42], [0.1, -0.56, 0.024, 0.62], [-0.52, -0.42, 0.022, 0.85]] as const) {
         const o = new THREE.Mesh(flat, white);
         o.position.copy(at(x, y, 0.03));
         o.visible = false;
@@ -518,7 +521,7 @@ export class Mouth {
       if (b.n.z < 0) b.n.negate();
       break;
     }
-    b.to = 0.0045 + Math.random() ** 1.5 * 0.0095;
+    b.to = 0.004 + Math.random() ** 1.5 * 0.0065;
     b.size = 0;
   }
   /** Rinsed: the foam goes, and a glint runs over the teeth. */
