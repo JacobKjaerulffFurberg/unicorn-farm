@@ -124,7 +124,7 @@ export class Horse {
     if (this.wings) attach('body').add(this.wings.group);
 
     this.root.scale.setScalar(breed.size);
-    this.hair = new Hair(breed);
+    this.hair = new Hair(breed, scene);
     scene.add(this.root, this.hair.mesh);
   }
 

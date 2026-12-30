@@ -14,3 +14,11 @@ it('rewards spreading to the edges, toppings and the favourite', () => {
 it('knows who is next', () => {
   expect(nextFriend(fresh())?.id).toBe('nat');
 });
+it('remembers hairdos, and drops ones that make no sense', () => {
+  const s = parse(JSON.stringify({ ...fresh(), tangle: { rosa: 3 }, style: { rosa: [['bow', 4, 2], ['hat', 1, 1], ['star', -1, 2], 'x'], ghost: [['bow', 1, 1]] } }));
+  expect(s.tangle).toEqual({ rosa: 1 });
+  expect(s.style).toEqual({ rosa: [['bow', 4, 2]] });
+  // A save from before there was a brush
+  const { tangle: _t, style: _s, ...old } = fresh();
+  expect(parse(JSON.stringify(old)).style).toEqual({});
+});

@@ -1,5 +1,6 @@
 /** What the farm remembers between visits. */
 import { BREEDS, type Breed } from './horse/breeds';
+import { DECOR, MAX_DECOR, type Pinned } from './horse/decor';
 
 export interface Save {
   stars: number;
@@ -8,12 +9,16 @@ export interface Save {
   fuel: Record<string, number>;
   /** How muddy each horse is, 0–1. */
   mud: Record<string, number>;
+  /** How tangled each mane is, 0–1. */
+  tangle: Record<string, number>;
+  /** What each horse wears in its hair. */
+  style: Record<string, Pinned[]>;
   served: number;
   sound: boolean;
 }
 const KEY = 'unicorn-farm';
 export const MAX_FUEL = 6;
-export const fresh = (): Save => ({ stars: 0, owned: BREEDS.filter((b) => b.cost === 0).map((b) => b.id), fuel: { rosa: 1 }, mud: {}, served: 0, sound: true });
+export const fresh = (): Save => ({ stars: 0, owned: BREEDS.filter((b) => b.cost === 0).map((b) => b.id), fuel: { rosa: 1 }, mud: {}, tangle: { havre: 0.7 }, style: {}, served: 0, sound: true });
 
 export function parse(raw: string | null): Save {
   try {
@@ -25,6 +30,8 @@ export function parse(raw: string | null): Save {
       owned: [...new Set([...base.owned, ...(s.owned ?? []).filter((id) => known.has(id))])],
       fuel: Object.fromEntries(Object.entries(s.fuel ?? {}).filter(([id, n]) => known.has(id) && Number.isFinite(n)).map(([id, n]) => [id, Math.min(MAX_FUEL, Math.max(0, n))])),
       mud: Object.fromEntries(Object.entries(s.mud ?? {}).filter(([id, n]) => known.has(id) && Number.isFinite(n)).map(([id, n]) => [id, Math.min(1, Math.max(0, n))])),
+      tangle: Object.fromEntries(Object.entries(s.tangle ?? base.tangle).filter(([id, n]) => known.has(id) && Number.isFinite(n)).map(([id, n]) => [id, Math.min(1, Math.max(0, n))])),
+      style: Object.fromEntries(Object.entries(s.style ?? {}).filter(([id, l]) => known.has(id) && Array.isArray(l)).map(([id, l]) => [id, l.filter((p) => Array.isArray(p) && DECOR.includes(p[0]) && Number.isInteger(p[1]) && p[1] >= 0 && Number.isInteger(p[2])).slice(0, MAX_DECOR)])),
       served: s.served ?? 0,
       sound: s.sound ?? true,
     };

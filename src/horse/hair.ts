@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { BONES, pushOut, type BoneName, type V3 } from './body';
 import type { Breed } from './breeds';
+import { decorMesh, MAX_DECOR, type DecorId, type Pinned } from './decor';
 import { coatMaterial, clock } from './materials';
 
 const POINTS = 6;
@@ -114,11 +115,27 @@ export class Hair {
   private readonly position: THREE.BufferAttribute;
   private readonly normal: THREE.BufferAttribute;
   private started = false;
+  /** Per lock: 0 silky … 1 a bird's nest. */
+  readonly tangle: Float32Array;
+  private readonly shown: Float32Array;
+  private readonly knots: Float32Array;
+  private readonly colors: Float32Array;
+  private readonly outs: THREE.Vector3[];
+  private readonly pins: { id: DecorId | 'leaf'; lock: number; point: number; mesh: THREE.Mesh; age: number }[] = [];
+  /** A leaf came loose. */
+  onLeaf?: (at: THREE.Vector3) => void;
+  /** A lock turned silky. */
+  onSilky?: (at: THREE.Vector3) => void;
   private readonly was = new THREE.Vector3();
 
-  constructor(breed: Breed, seed = 77) {
+  constructor(breed: Breed, private readonly scene: THREE.Object3D, seed = 77) {
     this.locks = layout(seed);
     const L = this.locks.length;
+    this.tangle = new Float32Array(L);
+    this.shown = new Float32Array(L);
+    this.outs = this.locks.map(() => new THREE.Vector3(0, 0, 1));
+    const kr = rng(seed + 5);
+    this.knots = Float32Array.from({ length: L * POINTS * 3 }, (_, i) => (kr() - 0.5) * (Math.floor(i / 3) % 2 ? 1 : -1) + (kr() - 0.5) * 0.8);
     this.pts = new Float32Array(L * POINTS * 3);
     this.vel = new Float32Array(L * POINTS * 3);
     const vertsPer = RINGS * SIDES;
@@ -143,6 +160,7 @@ export class Hair {
         }
       }
     });
+    this.colors = colors.slice();
     const g = new THREE.BufferGeometry();
     this.position = new THREE.BufferAttribute(new Float32Array(L * vertsPer * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.normal = new THREE.BufferAttribute(new Float32Array(L * vertsPer * 3), 3).setUsage(THREE.DynamicDrawUsage);
@@ -163,6 +181,126 @@ export class Hair {
     this.started = false;
   }
 
+  get mess(): number {
+    return this.tangle.reduce((a, b) => a + b, 0) / this.tangle.length;
+  }
+  /** Wind, landings and hedges. Leaves get caught in the worst of it. */
+  tousle(amount: number): void {
+    for (let l = 0; l < this.tangle.length; l++) {
+      this.tangle[l] = Math.min(1, this.tangle[l]! + amount * (0.6 + 0.8 * Math.random()));
+      if (this.tangle[l]! > 0.4 && Math.random() < 0.3 * amount && this.pins.filter((p) => p.id === 'leaf').length < 7) this.stick('leaf', l, 2 + Math.floor(Math.random() * 3));
+    }
+  }
+  silky(): void {
+    this.tangle.fill(0);
+    for (const p of this.pins.filter((q) => q.id === 'leaf')) this.unpin(p);
+  }
+  private stick(id: DecorId | 'leaf', lock: number, point: number): void {
+    const mesh = decorMesh(id);
+    this.scene.add(mesh);
+    this.pins.push({ id, lock, point, mesh, age: 0 });
+  }
+  private unpin(p: (typeof this.pins)[number]): void {
+    p.mesh.removeFromParent();
+    this.pins.splice(this.pins.indexOf(p), 1);
+  }
+  get decor(): Pinned[] {
+    return this.pins.filter((p) => p.id !== 'leaf').map((p) => [p.id as DecorId, p.lock, p.point]);
+  }
+  wear(list: Pinned[]): void {
+    for (const [id, lock, point] of list) if (lock < this.locks.length && point > 0 && point < POINTS) this.stick(id, lock, point);
+  }
+  /** Which bit of hair is under this ray, on the side we see? */
+  under(ray: THREE.Ray, r: number): { lock: number; point: number; at: THREE.Vector3 } | null {
+    const v = new THREE.Vector3();
+    let best: { lock: number; point: number; at: THREE.Vector3 } | null = null, score = 1e9;
+    for (let l = 0; l < this.locks.length; l++) for (let p = 1; p < POINTS - 1; p++) {
+      v.fromArray(this.pts, (l * POINTS + p) * 3);
+      const d = ray.distanceToPoint(v);
+      if (d > r) continue;
+      const depth = v.distanceTo(ray.origin) + d * 1.6 - 0.12 * this.outs[l]!.dot(ray.direction) * -1;
+      if (depth < score) {
+        score = depth;
+        best = { lock: l, point: p, at: v.clone() };
+      }
+    }
+    return best;
+  }
+  /** Pin something on; false when there's no hair there or no room for more. */
+  pin(id: DecorId, ray: THREE.Ray): boolean {
+    const spot = this.under(ray, 0.2);
+    if (!spot || this.decor.length >= MAX_DECOR) return false;
+    // One thing per spot: the new one takes over.
+    for (const p of this.pins.filter((q) => q.id !== 'leaf' && q.lock === spot.lock && q.point === spot.point)) this.unpin(p);
+    this.stick(id, spot.lock, spot.point);
+    return true;
+  }
+  /** Take off what's under the ray. */
+  pluck(ray: THREE.Ray): DecorId | null {
+    const p = this.pins.filter((q) => q.id !== 'leaf' && ray.distanceToPoint(q.mesh.position) < 0.17).sort((a, b) => a.mesh.position.distanceTo(ray.origin) - b.mesh.position.distanceTo(ray.origin))[0];
+    if (!p) return null;
+    this.unpin(p);
+    return p.id as DecorId;
+  }
+  /** One bit of a brush stroke: `drag` is how far the brush moved, in the world. */
+  brush(ray: THREE.Ray, drag: THREE.Vector3, r = 0.24): boolean {
+    const front = this.under(ray, r);
+    if (!front) return false;
+    const far = front.at.distanceTo(ray.origin) + 0.34, len = drag.length();
+    const v = new THREE.Vector3(), w = new THREE.Vector3();
+    for (let l = 0; l < this.locks.length; l++) {
+      let most = 0;
+      for (let p = 1; p < POINTS; p++) {
+        const k = (l * POINTS + p) * 3;
+        v.fromArray(this.pts, k);
+        const d = ray.distanceToPoint(v) / r;
+        if (d > 1 || v.distanceTo(ray.origin) > far) continue;
+        // Along the hair works best, but nobody is told off for brushing sideways.
+        const along = len > 1e-5 ? Math.max(0, w.fromArray(this.pts, k - 3).sub(v).normalize().dot(drag) / -len) : 0;
+        most = Math.max(most, (1 - d * d) * (0.55 + 0.75 * along));
+        const pull = (1 - d) * 14;
+        this.vel[k] = this.vel[k]! + drag.x * pull;
+        this.vel[k + 1] = this.vel[k + 1]! + drag.y * pull;
+        this.vel[k + 2] = this.vel[k + 2]! + drag.z * pull;
+      }
+      const was = this.tangle[l]!;
+      if (!most || was <= 0) continue;
+      const now = Math.max(0, was - most * len * 0.9);
+      this.tangle[l] = now < 0.06 ? 0 : now;
+      if (now < 0.06) this.onSilky?.(v.fromArray(this.pts, (l * POINTS + 3) * 3).clone());
+      if (now < 0.35) for (const q of this.pins.filter((x) => x.id === 'leaf' && x.lock === l)) {
+        this.onLeaf?.(q.mesh.position.clone());
+        this.unpin(q);
+      }
+    }
+    return true;
+  }
+  /** How tangled the hair is that can be seen from here. */
+  messFrom(eye: THREE.Vector3): number {
+    let sum = 0, n = 0;
+    const v = new THREE.Vector3();
+    for (let l = 0; l < this.locks.length; l++) {
+      v.fromArray(this.pts, (l * POINTS + 2) * 3);
+      if (this.outs[l]!.dot(v.sub(eye).negate().normalize()) < 0.25) continue;
+      sum += this.tangle[l]!;
+      n++;
+    }
+    return n ? sum / n : 0;
+  }
+  /** Tangled hair is dull, brushed hair shines. */
+  private recolor(l: number): void {
+    const t = (this.shown[l] = this.tangle[l]!);
+    const a = this.mesh.geometry.getAttribute('color') as THREE.BufferAttribute, n = RINGS * SIDES * 3;
+    for (let i = l * n; i < (l + 1) * n; i += 3) {
+      const r = this.colors[i]!, g = this.colors[i + 1]!, b = this.colors[i + 2]!, m = (r + g + b) / 3;
+      const mix = 0.3 * t, dim = 1 - 0.2 * t;
+      a.array[i] = (r + (m * 1.05 - r) * mix) * dim;
+      a.array[i + 1] = (g + (m - g) * mix) * dim;
+      a.array[i + 2] = (b + (m * 0.92 - b) * mix) * dim;
+    }
+    a.needsUpdate = true;
+  }
+
   update(dt: number, bones: Record<BoneName, THREE.Bone>, scale: number): void {
     const { pts, vel } = this;
     const h = Math.min(dt, 1 / 30);
@@ -179,10 +317,20 @@ export class Hair {
       const m = bones[lock.bone].matrixWorld;
       inv.set(...(BONES[lock.bone].at as V3));
       const o = l * POINTS * 3;
+      const mess = this.tangle[l]! * (lock.stiff > 1.2 ? 0.45 : 1);
+      if (Math.abs(this.tangle[l]! - this.shown[l]!) > 0.04 || (!this.tangle[l] && this.shown[l])) this.recolor(l);
       for (let p = 0; p < POINTS; p++) {
         const s = p / (POINTS - 1);
         const k = o + p * 3;
-        target.copy(lock.rest[p]!).sub(inv).applyMatrix4(m);
+        target.copy(lock.rest[p]!);
+        if (mess > 0 && p > 0) {
+          // Knots: kinked every which way, and standing out from the horse.
+          const a = mess * (0.12 + 0.16 * s);
+          target.x += this.knots[k]! * a + lock.out.x * mess * 0.07;
+          target.y += this.knots[k + 1]! * a + mess * 0.05 * s;
+          target.z += this.knots[k + 2]! * a + lock.out.z * mess * 0.07;
+        }
+        target.sub(inv).applyMatrix4(m);
         if (p === 0 || !this.started) {
           target.toArray(pts, k);
           vel[k] = vel[k + 1] = vel[k + 2] = 0;
@@ -211,6 +359,7 @@ export class Hair {
         pts[k + 2] = pts[k - 1]! + dz * f;
       }
       out.copy(lock.out).transformDirection(m);
+      this.outs[l]!.copy(out);
       // Skin: a fat, flattened, slightly ridged tube through the points.
       for (let i = 0; i < RINGS; i++) {
         const s = i / (RINGS - 1);
@@ -233,7 +382,8 @@ export class Hair {
         ax /= al; ay /= al; az /= al;
         const ux = ay * tz - az * ty, uy = az * tx - ax * tz, uz = ax * ty - ay * tx;
         const shape = (0.45 + 0.55 * Math.sin(Math.min(1, s * 2.1) * 1.57)) * Math.sqrt(Math.max(0, 1 - s ** 2.6)) * scale;
-        const W = lock.width * shape + 0.0005, T = lock.thick * shape + 0.0005;
+        const frizz = 1 + mess * 0.3 * Math.sin(s * 21 + l * 2.1);
+        const W = lock.width * shape * frizz + 0.0005, T = lock.thick * shape + 0.0005;
         for (let j = 0; j < SIDES; j++) {
           const an = (j / SIDES) * Math.PI * 2;
           const ridge = 1 + 0.07 * Math.cos(an * 3);
@@ -251,11 +401,29 @@ export class Hair {
       }
     }
     this.started = true;
+    (this.mesh.material as THREE.MeshStandardMaterial).roughness = 0.3 + 0.35 * this.mess;
+    const x = new THREE.Vector3(), y = new THREE.Vector3(), z = new THREE.Vector3(), basis = new THREE.Matrix4();
+    for (const p of this.pins) {
+      const k = (p.lock * POINTS + p.point) * 3, lock = this.locks[p.lock]!;
+      p.age += dt;
+      z.copy(this.outs[p.lock]!);
+      // On the forelock things face sideways and forward, not up at the sky.
+      if (lock.stiff > 1.2) z.set(lock.rest[POINTS - 1]!.x > 0 ? 0.85 : -0.85, 0.3, 0.5).normalize().transformDirection(bones[lock.bone].matrixWorld);
+      y.fromArray(pts, k - 3).sub(x.fromArray(pts, k)).normalize();
+      x.crossVectors(y, z).normalize();
+      z.crossVectors(x, y).normalize();
+      p.mesh.quaternion.setFromRotationMatrix(basis.makeBasis(x, y, z));
+      p.mesh.position.fromArray(pts, k).addScaledVector(z, lock.thick * scale * 0.98);
+      // Pops on with a little overshoot.
+      const e = Math.min(1, p.age * 3.2);
+      p.mesh.scale.setScalar(scale * 1.15 * (1 - (1 - e) ** 3 * Math.cos(e * 5)));
+    }
     this.position.needsUpdate = true;
     this.normal.needsUpdate = true;
   }
 
   dispose(): void {
+    for (const p of this.pins.splice(0)) p.mesh.removeFromParent();
     this.mesh.geometry.dispose();
   }
 }

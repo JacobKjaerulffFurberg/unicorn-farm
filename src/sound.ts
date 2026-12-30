@@ -72,12 +72,20 @@ function hose(run: boolean, hit = true): void {
   }
   hoseGain.gain.setTargetAtTime(run ? (hit ? 0.17 : 0.08) : 0, ctx.currentTime, 0.05);
 }
-let squishAt = 0;
+let squishAt = 0, brushAt = 0, note = 0;
 export const sound = {
   hose,
   shake: (): void => { for (let i = 0; i < 9; i++) hiss(i * 0.105, 0.08, 0.16, 1100 + (i % 2) * 500, 1.2); },
   rainbow: (seconds: number): void => PENTA.forEach((f, i) => bell(f, (i / PENTA.length) * seconds, 0.13)),
   star: (): void => { bell(1318.5, 0, 0.12); bell(1975.5, 0.08, 0.1); },
+  brush: (speed: number): void => {
+    const now = performance.now();
+    if (now - brushAt < 85) return;
+    brushAt = now;
+    hiss(0, 0.16, Math.min(0.11, 0.03 + speed * 0.03), 2600 + Math.random() * 900, 0.8);
+  },
+  /** Each finished lock is the next note up. */
+  silky: (): void => bell(PENTA[note++ % PENTA.length]!, 0, 0.08),
   hop: (): void => tone(300, 0, 0.16, 0.16, 'sine', 620),
   land: (): void => { tone(130, 0, 0.14, 0.4, 'sine', 55); hiss(0, 0.09, 0.09, 500); },
   tap: (): void => tone(720, 0, 0.07, 0.09, 'triangle', 980),

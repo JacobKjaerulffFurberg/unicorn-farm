@@ -1,0 +1,52 @@
+/** The hairbrush that follows the finger. */
+import * as THREE from 'three';
+
+export class Brush {
+  readonly group = new THREE.Group();
+  private readonly to = new THREE.Vector3();
+  private lean = 0;
+
+  constructor(scene: THREE.Scene) {
+    const wood = new THREE.MeshStandardMaterial({ color: '#ff7fa8', roughness: 0.35 });
+    const pad = new THREE.MeshStandardMaterial({ color: '#fff3e2', roughness: 0.7 });
+    const pin = new THREE.MeshStandardMaterial({ color: '#8a5a46', roughness: 0.5 });
+    const gold = new THREE.MeshStandardMaterial({ color: '#ffcf4d', roughness: 0.3 });
+    const add = (g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0): void => {
+      const o = new THREE.Mesh(g, m);
+      o.position.set(x, y, z);
+      o.castShadow = true;
+      this.group.add(o);
+    };
+    // Its back is towards us (+z), the bristles towards the horse.
+    add(new THREE.SphereGeometry(1, 28, 18).scale(0.135, 0.185, 0.042), wood, 0, 0, 0.05);
+    add(new THREE.SphereGeometry(1, 24, 14).scale(0.112, 0.16, 0.03), pad, 0, 0, 0.025);
+    add(new THREE.CapsuleGeometry(0.034, 0.26, 6, 14), wood, 0, -0.32, 0.05);
+    add(new THREE.TorusGeometry(0.034, 0.01, 8, 20).rotateX(Math.PI / 2), gold, 0, -0.19, 0.05);
+    const heart = new THREE.Shape();
+    heart.moveTo(0, -0.055);
+    heart.bezierCurveTo(-0.1, 0.02, -0.045, 0.08, 0, 0.032);
+    heart.bezierCurveTo(0.045, 0.08, 0.1, 0.02, 0, -0.055);
+    add(new THREE.ExtrudeGeometry(heart, { depth: 0.006, bevelEnabled: true, bevelSize: 0.006, bevelThickness: 0.006, bevelSegments: 2 }), gold, 0, 0.01, 0.088);
+    const pins = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.005, 0.004, 0.07, 5).rotateX(Math.PI / 2), pin, 45);
+    const m = new THREE.Matrix4();
+    let n = 0;
+    for (let y = -4; y <= 4; y++) for (let x = -2; x <= 2; x++) pins.setMatrixAt(n++, m.makeTranslation(x * 0.038 * Math.sqrt(1 - (y / 5.4) ** 2), y * 0.033, -0.03));
+    this.group.add(pins);
+    this.group.visible = false;
+    scene.add(this.group);
+  }
+  /** `side`: how fast it moves across the screen, for a little lean. */
+  move(at: THREE.Vector3, camera: THREE.Camera, side: number, dt: number): void {
+    this.to.copy(camera.position).sub(at).setLength(0.13).add(at);
+    if (!this.group.visible) this.group.position.copy(this.to);
+    this.group.visible = true;
+    this.group.position.lerp(this.to, 1 - Math.exp(-dt * 28));
+    this.lean += (THREE.MathUtils.clamp(-side * 0.35, -0.6, 0.6) - this.lean) * Math.min(1, dt * 10);
+    this.group.quaternion.copy(camera.quaternion);
+    this.group.rotateZ(this.lean - 0.18);
+    this.group.rotateX(-0.22);
+  }
+  hide(): void {
+    this.group.visible = false;
+  }
+}

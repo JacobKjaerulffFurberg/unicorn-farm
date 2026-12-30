@@ -39,7 +39,7 @@ svg { width: 1.5em; height: 1.5em; display: block; flex: none; }
 .note.on { opacity: 1; transform: translate(-50%, 0); }
 .bubble { position: absolute; left: 0; top: 0; padding: 8px 15px 5px; border-radius: 18px 18px 18px 5px; background: #fff; box-shadow: 0 3px 0 #0000001a; white-space: nowrap; }
 
-.farm, .kitchen, .wash { position: absolute; inset: auto 0 0; padding: 0 14px calc(var(--b) + 16px); display: flex; flex-direction: column; align-items: center; gap: 13px; }
+.farm, .kitchen, .wash, .groom { position: absolute; inset: auto 0 0; padding: 0 14px calc(var(--b) + 16px); display: flex; flex-direction: column; align-items: center; gap: 13px; }
 .farm { transition: transform 0.3s, opacity 0.3s; }
 .watching .farm { transform: translateY(60%); opacity: 0; visibility: hidden; transition: transform 0.3s, opacity 0.3s, visibility 0s 0.3s; }
 .faces { display: flex; justify-content: center; gap: 9px; width: 100%; max-width: 440px; }
@@ -113,5 +113,9 @@ dialog .round { position: absolute; right: 14px; top: 14px; background: var(--pa
 .loading #ui > * { visibility: hidden; }
 
 @media (max-width: 380px) { .tray button { font-size: 12px; } .toppings svg { width: 34px; height: 34px; } .main { font-size: 17px; } .quiet { padding-inline: 14px; } }
-@media (max-height: 640px) { .hint { display: none; } .main, .quiet { min-height: 48px; } .spreads i { height: 30px; } }
+@media (max-height: 640px) { .kitchen .hint { display: none; } .main, .quiet { min-height: 48px; } .spreads i { height: 30px; } }
 @media (prefers-reduced-motion: reduce) { .face.next.ready { animation: none; } .wipe { transition-duration: 0.01s; } }
+.groom .looks button { flex: 1; }
+.acts:has(> :nth-child(4)) { gap: 8px; }
+.acts:has(> :nth-child(4)) .act { font-size: 14.5px; }
+@media (max-width: 380px) { .acts:has(> :nth-child(4)) .act { font-size: 13px; } }

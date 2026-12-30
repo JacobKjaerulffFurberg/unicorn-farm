@@ -3,6 +3,7 @@ import type { Breed } from './horse/breeds';
 import { SPREADS, spreadById, type SpreadId } from './kitchen/spreads';
 import type { ToppingId } from './kitchen/bread';
 import type { Held } from './kitchen/kitchen';
+import type { DecorId } from './horse/decor';
 import { MAX_FUEL } from './state';
 
 const svg = (inner: string, box = 24): string => `<svg viewBox="0 0 ${box} ${box}" aria-hidden="true">${inner}</svg>`;
@@ -16,6 +17,13 @@ export const ICON = {
   hose: svg('<path fill="#57b4ee" stroke="#1d6fae" stroke-width="1.500" stroke-linejoin="round" d="M12 2.800c3.500 4.700 6 7.900 6 11.300a6 6 0 01-12 0c0-3.400 2.500-6.600 6-11.300z"/><path fill="none" stroke="#fff" stroke-width="1.800" stroke-linecap="round" d="M9 14.500a3.200 3.200 0 002.300 2.700"/>'),
   redo: svg('<path fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" d="M5 12a7 7 0 107-7H7.500M10.500 1.800L7.300 5l3.200 3.200"/>'),
 };
+const BRUSH = '<path fill="none" stroke="#c94777" stroke-width="5" stroke-linecap="round" d="M17.500 17.500L27 27"/><ellipse cx="11.500" cy="11.500" rx="7.500" ry="10" transform="rotate(-45 11.500 11.500)" fill="#ff7fa8" stroke="#c94777" stroke-width="1.500"/><path fill="#ffd24a" d="M11.500 16c-5-3.500-3.800-7.500-1.300-7.300.8.100 1.300.800 1.300 1.300 0-.5.5-1.200 1.300-1.300 2.500-.2 3.700 3.800-1.300 7.300z"/>';
+const LOOKS: { id: DecorId | 'brush'; name: string; art: string }[] = [
+  { id: 'brush', name: 'Brush', art: BRUSH },
+  { id: 'daisy', name: 'Flower', art: `<g fill="#fff" stroke="#e7c3d0" stroke-width=".8">${[0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<ellipse cx="16" cy="7.500" rx="3.300" ry="5.800" transform="rotate(${a} 16 16)"/>`).join('')}</g><circle cx="16" cy="16" r="4.600" fill="#ffc62e"/>` },
+  { id: 'bow', name: 'Bow', art: '<path fill="#ff7fa8" stroke="#c93a6e" stroke-width="1.300" stroke-linejoin="round" d="M15 17l-5 11 4.500-1.500L16 19l1.500 7.500L22 28l-5-11z"/><path fill="#ff5d92" stroke="#c93a6e" stroke-width="1.300" stroke-linejoin="round" d="M16 14C11 7 4 6 3 9s0 9 2 10.500S13 18 16 14c5-7 12-8 13-5s0 9-2 10.500S19 18 16 14z"/><circle cx="16" cy="14" r="3.400" fill="#ff9dbf" stroke="#c93a6e" stroke-width="1.200"/>' },
+  { id: 'star', name: 'Star', art: '<path fill="#ffcb3d" stroke="#d1911b" stroke-width="1.500" stroke-linejoin="round" d="M16 3.500l3.700 8 8.700 1-6.400 6 1.700 8.700L16 22.900l-7.700 4.300L10 18.500l-6.400-6 8.700-1z"/>' },
+];
 const TOPPINGS: { id: ToppingId; name: string; art: string }[] = [
   { id: 'cucumber', name: 'Cucumber', art: '<circle cx="16" cy="16" r="13" fill="#3d8a3b"/><circle cx="16" cy="16" r="11" fill="#cdE79a"/><g fill="#f7fbdc" stroke="#9cc768" stroke-width=".7"><ellipse cx="16" cy="9.500" rx="1.700" ry="3.200"/><ellipse cx="16" cy="22.500" rx="1.700" ry="3.200"/><ellipse cx="9.500" cy="16" rx="3.200" ry="1.700"/><ellipse cx="22.500" cy="16" rx="3.200" ry="1.700"/></g>' },
   { id: 'radish', name: 'Radish', art: '<circle cx="16" cy="16" r="12.500" fill="#e23c78"/><circle cx="16" cy="16" r="10.300" fill="#fff8f7"/><path stroke="#f3c3d2" stroke-width="1.200" stroke-linecap="round" d="M16 13V8M16 19v5M13 16H8M19 16h5M13.900 13.900l-3.500-3.500M18.100 18.100l3.500 3.500M18.100 13.900l3.500-3.500M13.900 18.100l-3.500 3.500"/>' },
@@ -29,6 +37,12 @@ export interface UiEvents {
   makeBread(id: string): void;
   jump(): void;
   wash(id: string): void;
+  groom(id: string): void;
+  look(what: DecorId | 'brush'): void;
+  /** Dragging a flower or bow out of the tray. */
+  lookCarry(x: number, y: number): void;
+  lookDrop(): void;
+  turn(): void;
   befriend(): void;
   spoon(id: SpreadId): void;
   /** Dragging something out of the tray, and letting go of it (screen position in px). */
@@ -45,7 +59,7 @@ export interface UiEvents {
 }
 export interface FarmView {
   stars: number;
-  horses: { breed: Breed; fuel: number; muddy: boolean }[];
+  horses: { breed: Breed; fuel: number; muddy: boolean; tangled: boolean }[];
   next?: Breed;
   selected: string | null;
   hungriest: Breed;
@@ -88,6 +102,17 @@ export class Ui {
         <p class="hint">Point the hose at the mud</p>
         <div class="meter" role="progressbar" aria-label="How clean"><i></i></div>
       </section>
+      <section class="groom" hidden>
+        <p class="hint"></p>
+        <div class="meter" role="progressbar" aria-label="How silky"><i></i></div>
+        <div class="tray toppings looks" role="group" aria-label="Brush and decorations">
+          ${LOOKS.map((t) => `<button data-look="${t.id}" class="tool"><i>${svg(t.art, 32)}</i><span>${t.name}</span></button>`).join('')}
+        </div>
+        <div class="row">
+          <button class="quiet" data-do="turn">${ICON.redo}Turn</button>
+          <button class="main" data-do="leave">Done</button>
+        </div>
+      </section>
       <dialog class="settings">
         <button class="round" data-do="closeSettings" aria-label="Close">${ICON.close}</button>
         <h2>Unicorn Farm</h2>
@@ -118,6 +143,29 @@ export class Ui {
     };
     kitchen.addEventListener('pointerup', end);
     kitchen.addEventListener('pointercancel', end);
+    const groom = this.q('.groom');
+    let carry: { x: number; y: number; out: boolean; id: number } | null = null;
+    groom.addEventListener('pointerdown', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-look]');
+      dragged = false;
+      if (!b || carry) return;
+      on.look(b.dataset.look as DecorId | 'brush');
+      if (b.dataset.look === 'brush') return;
+      carry = { x: e.clientX, y: e.clientY, out: false, id: e.pointerId };
+      try { b.setPointerCapture(e.pointerId); } catch { /* already gone */ }
+    });
+    groom.addEventListener('pointermove', (e) => {
+      if (!carry || e.pointerId !== carry.id) return;
+      if (!carry.out && Math.hypot(e.clientX - carry.x, e.clientY - carry.y) > 14) carry.out = dragged = true;
+      if (carry.out) on.lookCarry(e.clientX, e.clientY);
+    });
+    const put = (e: PointerEvent): void => {
+      if (!carry || e.pointerId !== carry.id) return;
+      if (carry.out) on.lookDrop();
+      carry = null;
+    };
+    groom.addEventListener('pointerup', put);
+    groom.addEventListener('pointercancel', put);
     this.root.addEventListener('click', (e) => {
       // The click that ends a drag isn't a tap (on a keyboard click, detail is 0).
       if (dragged && e.detail > 0) {
@@ -132,6 +180,8 @@ export class Ui {
       else if (action === 'select') on.select(id ?? null);
       else if (action === 'makeBread') on.makeBread(id!);
       else if (action === 'wash') on.wash(id!);
+      else if (action === 'groom') on.groom(id!);
+      else if (b.dataset.look) on.look(b.dataset.look as DecorId | 'brush');
       else if (action === 'settings') this.q<HTMLDialogElement>('dialog').showModal();
       else if (action === 'closeSettings') this.q<HTMLDialogElement>('dialog').close();
       else if (action) (on as unknown as Record<string, () => void>)[action]?.();
@@ -153,7 +203,7 @@ export class Ui {
   }
 
   farm(v: FarmView): void {
-    const key = JSON.stringify([v.stars, v.horses.map((h) => [h.breed.id, h.fuel, h.muddy]), v.next?.id, v.selected, v.hungriest.id, v.busy, v.sound]);
+    const key = JSON.stringify([v.stars, v.horses.map((h) => [h.breed.id, h.fuel, h.muddy, h.tangled]), v.next?.id, v.selected, v.hungriest.id, v.busy, v.sound]);
     if (key === this.was) return;
     this.was = key;
     this.q('.stars b').textContent = String(v.stars);
@@ -162,6 +212,7 @@ export class Ui {
     const face = (h: { breed: Breed; fuel: number }): string =>
       `<button class="face${h.breed.id === v.selected ? ' on' : ''}" data-do="select" data-id="${h.breed.id}" aria-label="${h.breed.name}, ${h.fuel} rainbows left" style="--fuel:${h.fuel / MAX_FUEL}"><img src="${this.portraits[h.breed.id] ?? ''}" alt=""></button>`;
     const dirty = v.horses.find((h) => h.muddy);
+    const wild = dirty ? undefined : v.horses.find((h) => h.tangled);
     const next = v.next
       ? `<button class="face next${v.stars >= v.next.cost ? ' ready' : ''}" data-do="befriend" aria-label="Invite ${v.next.name}, ${v.next.kind}, for ${v.next.cost} stars" style="--fuel:${Math.min(1, v.stars / v.next.cost)}"><img src="${this.portraits[v.next.id] ?? ''}" alt=""><em>${ICON.star}${v.next.cost}</em></button>`
       : '';
@@ -175,13 +226,14 @@ export class Ui {
           <div class="acts">
             <button class="act" data-do="jump" ${v.busy ? 'disabled' : ''}>${ICON.rainbow}Jump</button>
             <button class="act${chosen.muddy ? ' wants' : ''}" data-do="wash" data-id="${chosen.breed.id}" ${v.busy || !chosen.muddy ? 'disabled' : ''}>${ICON.hose}${chosen.muddy ? 'Hose' : 'Clean'}</button>
+            <button class="act${chosen.tangled ? ' wants' : ''}" data-do="groom" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${svg(BRUSH, 32)}${chosen.tangled ? 'Brush' : 'Style'}</button>
             <button class="act feed" data-do="makeBread" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${ICON.bread}Rugbrød</button>
           </div>
         </article>`
       : `<div class="faces">${v.horses.map(face).join('')}${next}</div>
          <div class="row">
-           ${dirty ? `<button class="quiet" data-do="wash" data-id="${dirty.breed.id}" ${v.busy ? 'disabled' : ''}>${ICON.hose}Hose ${dirty.breed.name}</button>` : ''}
-           <button class="main" data-do="makeBread" data-id="${v.hungriest.id}" ${v.busy ? 'disabled' : ''}>${ICON.bread}${dirty ? `Feed ${v.hungriest.name}` : `Make rugbrød for ${v.hungriest.name}`}</button>
+           ${dirty ? `<button class="quiet" data-do="wash" data-id="${dirty.breed.id}" ${v.busy ? 'disabled' : ''}>${ICON.hose}Hose ${dirty.breed.name}</button>` : wild ? `<button class="quiet" data-do="groom" data-id="${wild.breed.id}" ${v.busy ? 'disabled' : ''}>${svg(BRUSH, 32)}Brush ${wild.breed.name}</button>` : ''}
+           <button class="main" data-do="makeBread" data-id="${v.hungriest.id}" ${v.busy ? 'disabled' : ''}>${ICON.bread}${dirty || wild ? `Feed ${v.hungriest.name}` : `Make rugbrød for ${v.hungriest.name}`}</button>
          </div>`;
   }
 
@@ -196,8 +248,21 @@ export class Ui {
     this.q('.wash').hidden = !open;
     this.q('.farm').hidden = open;
   }
+  grooming(open: boolean): void {
+    this.root.classList.toggle('washing', open);
+    this.q('.groom').hidden = !open;
+    this.q('.farm').hidden = open;
+  }
+  groomed(share: number, text: string): void {
+    this.q('.groom .meter i').style.width = `${Math.round(share * 100)}%`;
+    const h = this.q('.groom .hint');
+    if (h.textContent !== text) h.textContent = text;
+  }
+  look(which: DecorId | 'brush'): void {
+    for (const b of this.root.querySelectorAll<HTMLElement>('[data-look]')) b.classList.toggle('on', b.dataset.look === which);
+  }
   clean(share: number, text: string): void {
-    this.q('.meter i').style.width = `${Math.round(share * 100)}%`;
+    this.q('.wash .meter i').style.width = `${Math.round(share * 100)}%`;
     this.q('.wash .hint').textContent = text;
   }
   /** Step aside while there's a rainbow to look at. */
