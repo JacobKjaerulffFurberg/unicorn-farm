@@ -1,8 +1,10 @@
-/** Dev page (/viewer.html): look at the horses up close. ?b=rosa,nat&a=0.6&p=jump */
+/** Dev page (/viewer.html): look at the horses up close. ?b=rosa,nat&a=0.6&p=jump
+ * Wings: ?p=wings&o=0.5&f=0.3 (how open, how far up); `viewer.look({ a, o, f, up })` takes another look without reloading. */
 import * as THREE from 'three';
 import { breedById } from '../horse/breeds';
 import { Horse } from '../horse/horse';
 import { clock } from '../horse/materials';
+import type { Wings } from '../horse/wings';
 import { createRenderer, softEnvironment } from '../stage';
 
 const q = new URLSearchParams(location.search);
@@ -39,10 +41,30 @@ const pose = q.get('p');
 if (pose === 'graze' || pose === 'eat' || pose === 'petted') horses.forEach((h) => (h.activity = pose));
 if (pose === 'walk') horses.forEach((h) => h.goTo(new THREE.Vector3(Math.sin(h.heading) * 99, 0, Math.cos(h.heading) * 99), !!q.get('run')));
 if (pose === 'jump') horses.forEach((h) => h.jump(h.position.clone().add(new THREE.Vector3(Math.sin(h.heading) * 3, 0, Math.cos(h.heading) * 3)), 1.6));
-const until = Number(q.get('t') ?? 1.2);
-for (let t = 0; t < until; t += 1 / 60) {
-  clock.value += 1 / 60;
-  horses.forEach((h) => { h.update(1 / 60); if (pose === 'walk') h.position.set(h.position.x * 0, 0, 0); });
-}
+const wing = { o: Number(q.get('o') ?? 0), f: Number(q.get('f') ?? 0) };
+const run = (seconds: number): void => {
+  for (let t = 0; t < seconds; t += 1 / 60) {
+    clock.value += 1 / 60;
+    horses.forEach((h) => {
+      const w = h as unknown as { wings: Wings | null; wingOpen: number };
+      if (pose === 'wings') w.wingOpen = wing.o; // so the hair knows
+      h.update(1 / 60);
+      if (pose === 'wings') w.wings?.pose(wing.o, wing.f, 1);
+      if (pose === 'walk') h.position.set(h.position.x * 0, 0, 0);
+    });
+  }
+};
+run(Number(q.get('t') ?? 1.2));
 r.render(scene, cam);
+const look = (v: { a?: number; o?: number; f?: number; up?: number; d?: number; y?: number; t?: number }): void => {
+  wing.o = v.o ?? wing.o;
+  wing.f = v.f ?? wing.f;
+  if (v.a !== undefined) horses.forEach((h, i) => h.place((i - (names.length - 1) / 2) * 1.9, 0, v.a!));
+  const e = v.up ?? 0.07, far = v.d ?? d, y = v.y ?? ty;
+  cam.position.set(0, y + Math.sin(e) * far, Math.cos(e) * far);
+  cam.lookAt(0, y, 0);
+  run(v.t ?? 0.5);
+  r.render(scene, cam);
+};
+Object.assign(window, { viewer: { look, horses, renderer: r } });
 document.title = 'ready';

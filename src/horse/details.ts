@@ -1,6 +1,6 @@
-/** The parts that give a horse its face and its magic: eyes, smile, horn and wings. */
+/** The parts that give a horse its face and its magic: eyes, smile and horn. */
 import * as THREE from 'three';
-import { normalAt, onSurface, sdf, type V3 } from './body';
+import { normalAt, onSurface, type V3 } from './body';
 import type { Breed } from './breeds';
 import { coatMaterial } from './materials';
 
@@ -195,93 +195,4 @@ function buildHorn([from, to]: [string, string]): THREE.Mesh {
   horn.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), lean);
   horn.castShadow = true;
   return horn;
-}
-
-interface Feather {
-  u: number;
-  row: number;
-  len: number;
-  width: number;
-}
-
-/** One pair of wings that can fold along the flanks or open and beat. */
-export class Wings {
-  readonly group = new THREE.Group();
-  private readonly feathers: Feather[] = [];
-  private readonly sides: THREE.InstancedMesh[] = [];
-  private readonly at = Wings.root();
-
-  private static root(): THREE.Vector3 {
-    const p = new THREE.Vector3(0.2, 1.12, 0.16);
-    const n = new THREE.Vector3();
-    for (let i = 0; i < 4; i++) p.addScaledVector(normalAt(p.x, p.y, p.z, n), 0.005 - sdf(p.x, p.y, p.z));
-    return p;
-  }
-
-  constructor([inner, outer]: [string, string], rim: string) {
-    for (const [row, count, l0, l1, w] of [[0, 9, 0.44, 0.68, 0.085], [1, 8, 0.3, 0.42, 0.085], [2, 7, 0.19, 0.25, 0.08], [3, 6, 0.12, 0.13, 0.075]] as const) {
-      for (let i = 0; i < count; i++) {
-        const u = i / (count - 1);
-        this.feathers.push({ u, row, len: l0 + (l1 - l0) * Math.sin(u * 2.2), width: w });
-      }
-    }
-    // A feather: a flat leaf with a soft point and a slight bow. Lies along +y, faces +z.
-    const g = new THREE.SphereGeometry(1, 14, 12);
-    const p = g.getAttribute('position');
-    const col = new Float32Array(p.count * 3);
-    for (let i = 0; i < p.count; i++) {
-      const y = p.getY(i) * 0.5 + 0.5;
-      const w = 0.55 + 0.6 * Math.sin(Math.min(1, y * 1.25) * 1.9);
-      p.setXYZ(i, p.getX(i) * w, y, p.getZ(i) * 0.016 - 0.09 * y * y);
-      const shade = 0.86 + 0.14 * y + 0.05 * Math.cos(p.getX(i) * 9);
-      col.fill(shade, i * 3, i * 3 + 3);
-    }
-    g.computeVertexNormals();
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const mat = coatMaterial({ vertexColors: true, roughness: 0.55, rim, rimStrength: 0.35, side: THREE.DoubleSide });
-    const a = new THREE.Color(inner), b = new THREE.Color(outer), c = new THREE.Color();
-    for (const side of [1, -1]) {
-      const mesh = new THREE.InstancedMesh(g, mat, this.feathers.length);
-      this.feathers.forEach((f, i) => mesh.setColorAt(i, c.copy(a).lerp(b, f.row === 0 ? 0.45 + 0.55 * f.u : f.row === 1 ? 0.28 * f.u + 0.1 : 0)));
-      mesh.castShadow = true;
-      mesh.frustumCulled = false;
-      const holder = new THREE.Group();
-      holder.scale.x = side;
-      holder.add(mesh);
-      mesh.position.copy(this.at);
-      mesh.scale.setScalar(1.32);
-      this.group.add(holder);
-      this.sides.push(mesh);
-    }
-    this.pose(0, 0);
-  }
-
-  /** `open` 0 folded … 1 spread; `flap` in radians, up is positive. */
-  pose(open: number, flap: number): void {
-    const o = open * open * (3 - 2 * open);
-    const p = new THREE.Vector3(), q = new THREE.Vector3(), d = new THREE.Vector3(), e = new THREE.Vector3(), up = new THREE.Vector3(), across = new THREE.Vector3();
-    const m = new THREE.Matrix4(), scale = new THREE.Matrix4();
-    this.feathers.forEach((f, i) => {
-      const { u, row } = f;
-      // Spread: along an arched arm, fanning from straight back to straight out; the tip bends with the beat.
-      const bend = flap * (0.7 + 0.6 * u);
-      const reach = 0.06 + 0.66 * u;
-      p.set(reach * Math.cos(bend), reach * Math.sin(bend) + 0.13 * Math.sin(u * 2.6) + 0.013 * row, 0.03 + 0.09 * Math.sin(u * 2.8) - 0.03 * (3 - row));
-      const beta = 0.12 + 1.3 * u ** 1.25;
-      d.set(Math.sin(beta) * Math.cos(bend), Math.sin(beta) * Math.sin(bend) + 0.05, -Math.cos(beta));
-      up.set(-Math.sin(bend), Math.cos(bend), 0);
-      // Folded: stacked along the flank, tips pointing back and a little up.
-      q.set(0.075 + 0.014 * row + 0.03 * Math.sin(u * 3), 0.1 - 0.2 * u, 0.06 - 0.12 * u + 0.012 * row);
-      e.set(0.1 - 0.12 * u, 0.12 - 0.42 * u, -1);
-      p.lerpVectors(q, p, o);
-      d.lerpVectors(e, d, o).normalize();
-      up.lerpVectors(across.set(1, 0.35, 0.1), up, o);
-      across.crossVectors(d, up).normalize();
-      up.crossVectors(across, d);
-      m.makeBasis(across, d, up).setPosition(p);
-      m.multiply(scale.makeScale(f.width * (0.8 + 0.25 * o), f.len * (0.82 + 0.18 * o), 1));
-      for (const s of this.sides) s.setMatrixAt(i, m);
-    });
-    for (const s of this.sides) s.instanceMatrix.needsUpdate = true;
-  }
 }
