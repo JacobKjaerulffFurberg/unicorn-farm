@@ -1,0 +1,14 @@
+{
+  "appId": "app.unicornfarm.rugbrod",
+  "appName": "Unicorn Farm",
+  "webDir": "dist",
+  "backgroundColor": "#bfe3f0",
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "CapacitorUpdater": {
+      "autoUpdate": false,
+      "appReadyTimeout": 20000,
+      "resetWhenUpdate": true
+    }
+  }
+}

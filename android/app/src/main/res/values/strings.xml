@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Unicorn Farm</string>
+    <string name="title_activity_main">Unicorn Farm</string>
+    <string name="package_name">app.unicornfarm.rugbrod</string>
+    <string name="custom_url_scheme">app.unicornfarm.rugbrod</string>
+</resources>

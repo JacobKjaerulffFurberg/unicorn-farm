@@ -1,0 +1,63 @@
+/** What the farm remembers between visits. */
+import { BREEDS, type Breed } from './horse/breeds';
+
+export interface Save {
+  stars: number;
+  owned: string[];
+  /** Rainbows each horse has in its belly. */
+  fuel: Record<string, number>;
+  /** How muddy each horse is, 0–1. */
+  mud: Record<string, number>;
+  served: number;
+  sound: boolean;
+}
+const KEY = 'unicorn-farm';
+export const MAX_FUEL = 6;
+export const fresh = (): Save => ({ stars: 0, owned: BREEDS.filter((b) => b.cost === 0).map((b) => b.id), fuel: { rosa: 1 }, mud: {}, served: 0, sound: true });
+
+export function parse(raw: string | null): Save {
+  try {
+    const s = JSON.parse(raw ?? '') as Partial<Save>;
+    const base = fresh();
+    const known = new Set(BREEDS.map((b) => b.id));
+    return {
+      stars: Number.isFinite(s.stars) ? Math.max(0, Math.floor(s.stars!)) : 0,
+      owned: [...new Set([...base.owned, ...(s.owned ?? []).filter((id) => known.has(id))])],
+      fuel: Object.fromEntries(Object.entries(s.fuel ?? {}).filter(([id, n]) => known.has(id) && Number.isFinite(n)).map(([id, n]) => [id, Math.min(MAX_FUEL, Math.max(0, n))])),
+      mud: Object.fromEntries(Object.entries(s.mud ?? {}).filter(([id, n]) => known.has(id) && Number.isFinite(n)).map(([id, n]) => [id, Math.min(1, Math.max(0, n))])),
+      served: s.served ?? 0,
+      sound: s.sound ?? true,
+    };
+  } catch {
+    return fresh();
+  }
+}
+export function load(): Save {
+  try {
+    return parse(localStorage.getItem(KEY));
+  } catch {
+    return fresh();
+  }
+}
+export function store(s: Save): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {
+    // Private mode: just not remembered.
+  }
+}
+
+export interface Meal {
+  coverage: number;
+  toppings: number;
+  /** Spoonfuls per spread. */
+  used: Partial<Record<string, number>>;
+}
+/** How good a slice is, 1–3, and whether it's this horse's favourite. */
+export function taste(m: Meal, b: Pick<Breed, 'loves'>): { points: 1 | 2 | 3; loved: boolean; fuel: number } {
+  const points = (1 + (m.coverage > 0.82 ? 1 : 0) + (m.toppings >= 3 && m.coverage > 0.4 ? 1 : 0)) as 1 | 2 | 3;
+  const most = Object.entries(m.used).sort((a, c) => (c[1] ?? 0) - (a[1] ?? 0))[0]?.[0];
+  const loved = most === b.loves;
+  return { points, loved, fuel: points + (loved ? 1 : 0) };
+}
+export const nextFriend = (s: Save): Breed | undefined => BREEDS.find((b) => !s.owned.includes(b.id));

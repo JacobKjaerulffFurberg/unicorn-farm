@@ -1,0 +1,265 @@
+/** Everything flat on top of the 3D view. */
+import type { Breed } from './horse/breeds';
+import { SPREADS, spreadById, type SpreadId } from './kitchen/spreads';
+import type { ToppingId } from './kitchen/bread';
+import type { Held } from './kitchen/kitchen';
+import { MAX_FUEL } from './state';
+
+const svg = (inner: string, box = 24): string => `<svg viewBox="0 0 ${box} ${box}" aria-hidden="true">${inner}</svg>`;
+export const ICON = {
+  star: svg('<path fill="#ffc531" stroke="#a4620f" stroke-width="1.5" stroke-linejoin="round" d="M12 2.6l2.8 6 6.5.8-4.8 4.5 1.3 6.5L12 17.2l-5.8 3.2 1.3-6.5L2.7 9.4l6.5-.8z"/>'),
+  gear: svg('<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M4 7h9M18.500 7H20M4 17h2M11.500 17H20"/><circle cx="15.700" cy="7" r="2.500" fill="none" stroke="currentColor" stroke-width="2.400"/><circle cx="8.700" cy="17" r="2.500" fill="none" stroke="currentColor" stroke-width="2.400"/>'),
+  back: svg('<path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M14.500 5L7.500 12l7 7"/>'),
+  close: svg('<path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/>'),
+  rainbow: svg('<g fill="none" stroke-width="2.600" stroke-linecap="round"><path stroke="#ff6b8b" d="M2.500 18a9.500 9.500 0 0119 0"/><path stroke="#ffc940" d="M5.600 18a6.400 6.400 0 0112.800 0"/><path stroke="#5cbcf0" d="M8.700 18a3.300 3.300 0 016.600 0"/></g>'),
+  bread: svg('<path fill="#7a4a2c" stroke="#3f2214" stroke-width="1.500" d="M4 7.500C4 5 6 4 12 4s8 1 8 3.500V18c0 1.500-.8 2.200-2.200 2.200H6.200C4.800 20.200 4 19.500 4 18z"/><path fill="#f0cf95" d="M6.500 9c1.200-2.500 3-1.200 5-1.800 2.500-.8 5.500-.2 5.800 2.300.3 2-.6 2.700 0 4.500.7 2.400-1.300 3.700-3.500 3.200-2-.4-2.600.6-4.500.3-2.600-.4-3-2.300-2.500-4.200.3-1.500-1-2.700-.3-4.300z"/>'),
+  hose: svg('<path fill="#57b4ee" stroke="#1d6fae" stroke-width="1.500" stroke-linejoin="round" d="M12 2.800c3.500 4.700 6 7.900 6 11.300a6 6 0 01-12 0c0-3.400 2.500-6.600 6-11.300z"/><path fill="none" stroke="#fff" stroke-width="1.800" stroke-linecap="round" d="M9 14.500a3.200 3.200 0 002.300 2.700"/>'),
+  redo: svg('<path fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" d="M5 12a7 7 0 107-7H7.500M10.500 1.800L7.300 5l3.200 3.200"/>'),
+};
+const TOPPINGS: { id: ToppingId; name: string; art: string }[] = [
+  { id: 'cucumber', name: 'Cucumber', art: '<circle cx="16" cy="16" r="13" fill="#3d8a3b"/><circle cx="16" cy="16" r="11" fill="#cdE79a"/><g fill="#f7fbdc" stroke="#9cc768" stroke-width=".7"><ellipse cx="16" cy="9.500" rx="1.700" ry="3.200"/><ellipse cx="16" cy="22.500" rx="1.700" ry="3.200"/><ellipse cx="9.500" cy="16" rx="3.200" ry="1.700"/><ellipse cx="22.500" cy="16" rx="3.200" ry="1.700"/></g>' },
+  { id: 'radish', name: 'Radish', art: '<circle cx="16" cy="16" r="12.500" fill="#e23c78"/><circle cx="16" cy="16" r="10.300" fill="#fff8f7"/><path stroke="#f3c3d2" stroke-width="1.200" stroke-linecap="round" d="M16 13V8M16 19v5M13 16H8M19 16h5M13.900 13.900l-3.500-3.500M18.100 18.100l3.500 3.500M18.100 13.900l3.500-3.500M13.900 18.100l-3.500 3.500"/>' },
+  { id: 'cress', name: 'Cress', art: '<g stroke="#b9dc84" stroke-width="2" stroke-linecap="round" fill="none"><path d="M16 29V14M12 29c0-6-1-8-3-11M20 29c0-6 1-8 3-11"/></g><g fill="#55a63a"><ellipse cx="16" cy="8.500" rx="3" ry="4.500"/><ellipse cx="11.800" cy="12.500" rx="4.300" ry="2.800" fill="#7cc44d"/><ellipse cx="20.200" cy="12.500" rx="4.300" ry="2.800" fill="#7cc44d"/><ellipse cx="6.500" cy="17" rx="3.600" ry="2.500"/><ellipse cx="25.500" cy="17" rx="3.600" ry="2.500"/></g>' },
+  { id: 'flower', name: 'Flowers', art: '<g fill="#8a5fdc"><ellipse cx="16" cy="8.500" rx="4.800" ry="6"/><ellipse cx="16" cy="8.500" rx="4.800" ry="6" transform="rotate(72 16 16)"/><ellipse cx="16" cy="8.500" rx="4.800" ry="6" transform="rotate(144 16 16)" fill="#b49af0"/><ellipse cx="16" cy="8.500" rx="4.800" ry="6" transform="rotate(216 16 16)" fill="#b49af0"/><ellipse cx="16" cy="8.500" rx="4.800" ry="6" transform="rotate(288 16 16)"/></g><circle cx="16" cy="16" r="3.400" fill="#ffd64a"/>' },
+  { id: 'stars', name: 'Stars', art: '<g stroke-linejoin="round" stroke-width="2"><path fill="#ff7fa8" stroke="#ff7fa8" d="M11 4l1.700 3.600 4 .5-3 2.700.8 4L11 12.900l-3.500 1.900.8-4-3-2.700 4-.5z"/><path fill="#ffc83a" stroke="#ffc83a" d="M22 11l1.500 3.200 3.500.4-2.600 2.400.7 3.500L22 18.800l-3.100 1.700.7-3.500-2.600-2.400 3.500-.4z"/><path fill="#6fbcf2" stroke="#6fbcf2" d="M11.500 19l1.300 2.700 3 .4-2.200 2 .6 3-2.700-1.500L8.800 27l.6-3-2.200-2 3-.4z"/></g>' },
+];
+
+export interface UiEvents {
+  select(id: string | null): void;
+  makeBread(id: string): void;
+  jump(): void;
+  wash(id: string): void;
+  befriend(): void;
+  spoon(id: SpreadId): void;
+  /** Dragging something out of the tray, and letting go of it (screen position in px). */
+  carry(what: Held, x: number, y: number): void;
+  letGo(): void;
+  finger(): void;
+  topping(id: ToppingId): void;
+  restart(): void;
+  serve(): void;
+  leave(): void;
+  sound(on: boolean): void;
+  checkUpdate(): void;
+  installUpdate(): void;
+}
+export interface FarmView {
+  stars: number;
+  horses: { breed: Breed; fuel: number; muddy: boolean }[];
+  next?: Breed;
+  selected: string | null;
+  hungriest: Breed;
+  busy: boolean;
+  sound: boolean;
+}
+
+export class Ui {
+  private readonly root = document.getElementById('ui')!;
+  private portraits: Record<string, string> = {};
+  private noteTimer = 0;
+  private was = '';
+
+  constructor(on: UiEvents) {
+    this.root.innerHTML = `
+      <div class="top">
+        <button class="round back" data-do="leave" aria-label="Back to the farm">${ICON.back}</button>
+        <output class="stars" aria-label="Stars">${ICON.star}<b>0</b></output>
+        <button class="update" data-do="installUpdate" hidden></button>
+        <button class="round gear" data-do="settings" aria-label="Settings">${ICON.gear}</button>
+      </div>
+      <div class="note" role="status"></div>
+      <div class="bubble" hidden></div>
+      <section class="farm"></section>
+      <section class="kitchen" hidden>
+        <p class="hint"></p>
+        <div class="tray spreads" role="group" aria-label="Spreads">
+          ${SPREADS.map((s) => `<button data-spoon="${s.id}"><i style="--c:${s.color}"></i><span>${s.name.replace(' hummus', '')}</span></button>`).join('')}
+        </div>
+        <div class="tray toppings" role="group" aria-label="Toppings">
+          <button data-do="finger" class="tool on"><i>${svg('<path fill="#f0cf95" d="M3 24c-1-4 3-5 6-6s6-4 11-3 9 4 9 8-5 6-12 6-13-1-14-5z"/><path fill="#f7c9a4" stroke="#8a4a2c" stroke-width="1.700" stroke-linejoin="round" d="M12.500 22.500c-2.300-1.200-2.700-3.600-1.500-5.800l7-13c1.200-2 9 1.500 7.700 4.300l-6.500 12.700c-1.200 2.200-4 3-6.700 1.800z"/><path fill="#ffe9dc" stroke="#8a4a2c" stroke-width="1.100" d="M12.200 18.200l2-3.600c.9-1.300 4 .3 3.400 1.800l-1.800 3.700c-.9 1.500-4.300-.200-3.600-1.900z"/>', 32)}</i><span>Spread</span></button>
+          ${TOPPINGS.map((t) => `<button data-topping="${t.id}" class="tool"><i>${svg(t.art, 32)}</i><span>${t.name}</span></button>`).join('')}
+        </div>
+        <div class="row">
+          <button class="quiet" data-do="restart">${ICON.redo}Start over</button>
+          <button class="main" data-do="serve">Serve</button>
+        </div>
+      </section>
+      <section class="wash" hidden>
+        <p class="hint">Point the hose at the mud</p>
+        <div class="meter" role="progressbar" aria-label="How clean"><i></i></div>
+      </section>
+      <dialog class="settings">
+        <button class="round" data-do="closeSettings" aria-label="Close">${ICON.close}</button>
+        <h2>Unicorn Farm</h2>
+        <label class="switch"><span>Sound</span><input type="checkbox" checked><i></i></label>
+        <div class="version"><span>Version <b></b></span><button class="quiet" data-do="checkUpdate">Check for update</button></div>
+      </dialog>
+      <div class="wipe"></div>`;
+    // Trays: tap to choose, or drag straight onto the bread.
+    let drag: { what: Held; x: number; y: number; out: boolean; id: number } | null = null;
+    let dragged = false;
+    const kitchen = this.q('.kitchen');
+    kitchen.addEventListener('pointerdown', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-spoon], [data-topping]');
+      dragged = false;
+      if (!b || drag) return;
+      drag = { what: b.dataset.spoon ? { kind: 'spoon', id: b.dataset.spoon as SpreadId } : { kind: 'topping', id: b.dataset.topping as ToppingId }, x: e.clientX, y: e.clientY, out: false, id: e.pointerId };
+      try { b.setPointerCapture(e.pointerId); } catch { /* already gone */ }
+    });
+    kitchen.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      if (!drag.out && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 14) drag.out = dragged = true;
+      if (drag.out) on.carry(drag.what, e.clientX, e.clientY);
+    });
+    const end = (e: PointerEvent): void => {
+      if (!drag || e.pointerId !== drag.id) return;
+      if (drag.out) on.letGo();
+      drag = null;
+    };
+    kitchen.addEventListener('pointerup', end);
+    kitchen.addEventListener('pointercancel', end);
+    this.root.addEventListener('click', (e) => {
+      // The click that ends a drag isn't a tap (on a keyboard click, detail is 0).
+      if (dragged && e.detail > 0) {
+        dragged = false;
+        return;
+      }
+      const b = (e.target as HTMLElement).closest<HTMLElement>('button');
+      if (!b) return;
+      const { do: action, id, spoon, topping } = b.dataset;
+      if (spoon) on.spoon(spoon as SpreadId);
+      else if (topping) on.topping(topping as ToppingId);
+      else if (action === 'select') on.select(id ?? null);
+      else if (action === 'makeBread') on.makeBread(id!);
+      else if (action === 'wash') on.wash(id!);
+      else if (action === 'settings') this.q<HTMLDialogElement>('dialog').showModal();
+      else if (action === 'closeSettings') this.q<HTMLDialogElement>('dialog').close();
+      else if (action) (on as unknown as Record<string, () => void>)[action]?.();
+    });
+    this.q<HTMLDialogElement>('dialog').addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) (e.currentTarget as HTMLDialogElement).close();
+    });
+    this.q<HTMLInputElement>('.switch input').addEventListener('change', (e) => on.sound((e.target as HTMLInputElement).checked));
+  }
+
+  private q<T extends HTMLElement>(s: string): T {
+    return this.root.querySelector<T>(s)!;
+  }
+  setPortraits(p: Record<string, string>): void {
+    this.portraits = p;
+  }
+  setVersion(label: string): void {
+    this.q('.version b').textContent = label;
+  }
+
+  farm(v: FarmView): void {
+    const key = JSON.stringify([v.stars, v.horses.map((h) => [h.breed.id, h.fuel, h.muddy]), v.next?.id, v.selected, v.hungriest.id, v.busy, v.sound]);
+    if (key === this.was) return;
+    this.was = key;
+    this.q('.stars b').textContent = String(v.stars);
+    this.q<HTMLInputElement>('.switch input').checked = v.sound;
+    const chosen = v.horses.find((h) => h.breed.id === v.selected);
+    const face = (h: { breed: Breed; fuel: number }): string =>
+      `<button class="face${h.breed.id === v.selected ? ' on' : ''}" data-do="select" data-id="${h.breed.id}" aria-label="${h.breed.name}, ${h.fuel} rainbows left" style="--fuel:${h.fuel / MAX_FUEL}"><img src="${this.portraits[h.breed.id] ?? ''}" alt=""></button>`;
+    const dirty = v.horses.find((h) => h.muddy);
+    const next = v.next
+      ? `<button class="face next${v.stars >= v.next.cost ? ' ready' : ''}" data-do="befriend" aria-label="Invite ${v.next.name}, ${v.next.kind}, for ${v.next.cost} stars" style="--fuel:${Math.min(1, v.stars / v.next.cost)}"><img src="${this.portraits[v.next.id] ?? ''}" alt=""><em>${ICON.star}${v.next.cost}</em></button>`
+      : '';
+    const pips = (n: number): string => Array.from({ length: MAX_FUEL }, (_, i) => `<i class="${i < n ? 'on' : ''}">${ICON.rainbow}</i>`).join('');
+    this.q('.farm').innerHTML = chosen
+      ? `<article class="card">
+          <button class="round" data-do="select" aria-label="Close">${ICON.close}</button>
+          <h2>${chosen.breed.name}</h2>
+          <p>${chosen.breed.kind}. <span class="loves"><i style="--c:${spreadById(chosen.breed.loves).color}"></i>Loves ${spreadById(chosen.breed.loves).name.toLowerCase()}</span></p>
+          <div class="pips" aria-label="${chosen.fuel} rainbows left">${pips(chosen.fuel)}</div>
+          <div class="acts">
+            <button class="act" data-do="jump" ${v.busy ? 'disabled' : ''}>${ICON.rainbow}Jump</button>
+            <button class="act${chosen.muddy ? ' wants' : ''}" data-do="wash" data-id="${chosen.breed.id}" ${v.busy || !chosen.muddy ? 'disabled' : ''}>${ICON.hose}${chosen.muddy ? 'Hose' : 'Clean'}</button>
+            <button class="act feed" data-do="makeBread" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${ICON.bread}Rugbrød</button>
+          </div>
+        </article>`
+      : `<div class="faces">${v.horses.map(face).join('')}${next}</div>
+         <div class="row">
+           ${dirty ? `<button class="quiet" data-do="wash" data-id="${dirty.breed.id}" ${v.busy ? 'disabled' : ''}>${ICON.hose}Hose ${dirty.breed.name}</button>` : ''}
+           <button class="main" data-do="makeBread" data-id="${v.hungriest.id}" ${v.busy ? 'disabled' : ''}>${ICON.bread}${dirty ? `Feed ${v.hungriest.name}` : `Make rugbrød for ${v.hungriest.name}`}</button>
+         </div>`;
+  }
+
+  kitchen(open: boolean, breed?: Breed): void {
+    this.root.classList.toggle('cooking', open);
+    this.q('.kitchen').hidden = !open;
+    this.q('.farm').hidden = open;
+    if (open && breed) this.q('.kitchen .main').textContent = `Serve ${breed.name}`;
+  }
+  washing(open: boolean): void {
+    this.root.classList.toggle('washing', open);
+    this.q('.wash').hidden = !open;
+    this.q('.farm').hidden = open;
+  }
+  clean(share: number, text: string): void {
+    this.q('.meter i').style.width = `${Math.round(share * 100)}%`;
+    this.q('.wash .hint').textContent = text;
+  }
+  /** Step aside while there's a rainbow to look at. */
+  quiet(yes: boolean): void {
+    this.root.classList.toggle('watching', yes);
+  }
+  /** The part of the screen the kitchen can use, in px from the top. */
+  freeSpace(): [number, number] {
+    return [this.q('.top').getBoundingClientRect().bottom + 6, this.q('.kitchen').getBoundingClientRect().top - 4];
+  }
+  hint(text: string): void {
+    const h = this.q('.hint');
+    if (h.textContent !== text) h.textContent = text;
+  }
+  tool(which: ToppingId | 'finger'): void {
+    for (const b of this.root.querySelectorAll<HTMLElement>('.tool')) b.classList.toggle('on', (b.dataset.topping ?? 'finger') === which);
+  }
+  ready(can: boolean): void {
+    this.q<HTMLButtonElement>('.kitchen .main').disabled = !can;
+  }
+  note(text: string, ms = 2600): void {
+    const n = this.q('.note');
+    n.textContent = text;
+    n.classList.add('on');
+    clearTimeout(this.noteTimer);
+    this.noteTimer = window.setTimeout(() => n.classList.remove('on'), ms);
+  }
+  bubble(at: { x: number; y: number } | null, text = ''): void {
+    const b = this.q('.bubble');
+    b.hidden = !at;
+    if (!at) return;
+    if (b.textContent !== text) b.textContent = text;
+    b.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -100%)`;
+  }
+  popStars(): void {
+    const s = this.q('.stars');
+    s.classList.remove('pop');
+    void s.offsetWidth;
+    s.classList.add('pop');
+  }
+  update(text: string | null, progress?: number): void {
+    const b = this.q<HTMLButtonElement>('.update');
+    b.hidden = text === null;
+    if (text !== null) b.textContent = text;
+    b.style.setProperty('--p', String(progress ?? 0));
+  }
+  updateButton(text: string): void {
+    this.q('.version button').textContent = text;
+  }
+  /** Cover the screen, do something behind it, uncover. */
+  async wipe(during: () => void): Promise<void> {
+    const w = this.q('.wipe');
+    w.classList.add('on');
+    await new Promise((r) => setTimeout(r, 330));
+    during();
+    await new Promise((r) => setTimeout(r, 60));
+    w.classList.remove('on');
+  }
+  get settingsOpen(): boolean {
+    return this.q<HTMLDialogElement>('dialog').open;
+  }
+  closeSettings(): void {
+    this.q<HTMLDialogElement>('dialog').close();
+  }
+}

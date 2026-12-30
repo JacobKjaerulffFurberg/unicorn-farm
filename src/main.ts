@@ -1,0 +1,844 @@
+import './styles.css';
+import * as THREE from 'three';
+import { BUILD, buildLabel, checkForUpdate, installApk, installWebUpdate, isNativeApp, markAppReady, type UpdateState } from './app-update';
+import { tick } from './haptics';
+import { BREEDS, breedById, type Breed } from './horse/breeds';
+import { Horse } from './horse/horse';
+import { clock } from './horse/materials';
+import type { Bread } from './kitchen/bread';
+import { Kitchen } from './kitchen/kitchen';
+import { load, MAX_FUEL, nextFriend, store, taste, type Meal } from './state';
+import { setSound, sound, unlock } from './sound';
+import { createRenderer, softEnvironment } from './stage';
+import { Ui } from './ui';
+import { Particles, Rainbow } from './world/fx';
+import { Hose } from './world/hose';
+import { Meadow } from './world/meadow';
+
+document.body.classList.add('loading');
+const canvas = document.getElementById('view') as HTMLCanvasElement;
+const renderer = createRenderer(canvas);
+const env = softEnvironment(renderer);
+const save = load();
+setSound(save.sound);
+
+const farm = new THREE.Scene();
+farm.environment = env;
+farm.environmentIntensity = 0.55;
+const camera = new THREE.PerspectiveCamera(44, 1, 0.1, 140);
+
+// ---------------------------------------------------------------- portraits
+function portraits(): Record<string, string> {
+  const s = new THREE.Scene();
+  s.environment = env;
+  s.environmentIntensity = 0.55;
+  s.background = new THREE.Color('#bfe3f0');
+  s.add(new THREE.HemisphereLight('#e4ecff', '#e8b7b4', 1));
+  const sun = new THREE.DirectionalLight('#ffeccc', 2.1);
+  sun.position.set(3, 5, 4);
+  s.add(sun);
+  const cam = new THREE.PerspectiveCamera(24, 1, 0.1, 20);
+  const out: Record<string, string> = {};
+  renderer.setPixelRatio(1);
+  renderer.setSize(176, 176, false);
+  for (const b of BREEDS) {
+    const h = new Horse(b, s);
+    h.place(0, 0, 0.62);
+    for (let i = 0; i < 40; i++) h.update(1 / 60);
+    const at = h.point('head', [0, 1.8, 0.78]);
+    cam.position.set(at.x + 0.1, at.y + 0.2, at.z + 3.4);
+    cam.lookAt(at.x - 0.04, at.y + 0.06, at.z);
+    renderer.render(s, cam);
+    out[b.id] = canvas.toDataURL('image/png');
+    h.dispose();
+  }
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  return out;
+}
+
+// ---------------------------------------------------------------- the farm
+const meadow = new Meadow(farm);
+const bits = new Particles();
+farm.add(bits.points);
+farm.add(camera); // it holds the hose
+const hose = new Hose(farm, camera, bits);
+const rainbows: Rainbow[] = [];
+const horses = new Map<string, Horse>();
+const rest = new Map<string, number>(); // seconds until each horse thinks of something new
+const RAINBOW = ['#ff7fa8', '#ffb35a', '#ffe15e', '#8fe39a', '#7cc8f8', '#b99bf5'];
+const mudOf = (id: string): number => save.mud[id] ?? 0;
+const MUDDY = 0.22;
+const fuelOf = (id: string): number => save.fuel[id] ?? 0;
+
+let selected: string | null = null;
+let mode: 'farm' | 'kitchen' | 'wash' = 'farm';
+let cookingFor: Breed = BREEDS[0]!;
+let meal: { horse: Horse; bread: Bread; score: ReturnType<typeof taste>; bites: number; eating: boolean } | null = null;
+let switching = false;
+let watch: { at: THREE.Vector3; until: number } | null = null; // the camera follows a jump
+let bubble: { horse: Horse; text: string; until: number } | null = null;
+
+function moveIn(b: Breed, i: number, entrance = false): Horse {
+  const h = new Horse(b, farm);
+  const spots = [[-0.95, 0.5, 0.75], [1.15, -0.9, -0.7], [-1.7, -2.6, 0.9], [1.9, -3.4, -0.5], [0.1, -4.2, 0.4], [-2.6, -4.7, 0.8]] as const;
+  const [x, z, a] = spots[i % spots.length]!;
+  h.place(x, z, a);
+  if (entrance) {
+    h.place(7.5, -3.5, -1.8);
+    h.goTo(new THREE.Vector3(2.4, 0, -1.6), true, () => rainbowJump(h, true));
+  }
+  horses.set(b.id, h);
+  if (mudOf(b.id) > 0.02) h.splash(mudOf(b.id));
+  rest.set(b.id, 2 + i * 1.7);
+  return h;
+}
+save.owned.forEach((id, i) => moveIn(breedById(id), i));
+
+function view(): void {
+  const list = save.owned.map((id) => ({ breed: breedById(id), fuel: fuelOf(id), muddy: mudOf(id) > MUDDY }));
+  const hungriest = list.reduce((a, b) => (b.fuel < a.fuel ? b : a)).breed;
+  const next = nextFriend(save);
+  ui.farm({ stars: save.stars, horses: list, ...(next ? { next } : {}), selected, hungriest, busy: !!meal || switching || !!watch, sound: save.sound });
+}
+function addStars(n: number, at: THREE.Vector3): void {
+  save.stars += n;
+  store(save);
+  bits.burst('star', at, 10, 1.6, { colors: ['#ffd24a', '#fff0b0'], size: 0.34, life: 1.1, up: 1.4, gravity: 1.5 });
+  sound.star();
+  ui.popStars();
+}
+
+/** Landing in the wet grass has consequences. */
+function getMuddy(h: Horse, amount: number): void {
+  if (mudOf(h.breed.id) >= 1) return;
+  h.splash(amount);
+  save.mud[h.breed.id] = Math.min(1, mudOf(h.breed.id) + amount);
+  store(save);
+  bits.burst('crumb', h.position.clone().setY(0.1), Math.round(14 + amount * 70), 1.9, { colors: ['#4a2c1a', '#6f4527', '#3a2114'], size: 0.13, life: 0.9, up: 2, gravity: 7 });
+}
+
+/** A jump to the side as seen from the camera, so the whole arc shows. */
+function jumpSpot(h: Horse, length: number): THREE.Vector3 {
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion).setY(0).normalize();
+  const side = right.dot(h.position) > 0 ? -1 : 1;
+  const to = h.position.clone().addScaledVector(right, side * length);
+  if (to.length() > 5) to.setLength(5);
+  // Not onto the table.
+  if (Math.hypot(to.x - meadow.stump.x, to.z - meadow.stump.z) < 1.3) to.z -= 1.6;
+  return to;
+}
+function rainbowJump(h: Horse, free = false, spin = false): void {
+  if (h.busy) return;
+  const winged = h.breed.wings ? 0.45 : 0;
+  const height = 1.9 + winged + (spin ? 0.35 : 0);
+  const to = jumpSpot(h, 4.3 + winged);
+  const from = h.position.clone();
+  const mid = from.clone().lerp(to, 0.5).setY(1.7);
+  h.jump(to, height, {
+    spin,
+    onTakeoff: () => {
+      const air = 0.46 + 0.42 * Math.sqrt(height) + (h.breed.wings ? 0.25 : 0);
+      const r = new Rainbow(from, to, height, air);
+      rainbows.push(r);
+      farm.add(r.mesh);
+      sound.rainbow(air);
+      tick(true);
+      bits.burst('dot', from.clone().setY(0.15), 10, 1, { colors: ['#e9f5c8', '#ffffff'], size: 0.4, life: 0.6 });
+      if (!free) {
+        save.fuel[h.breed.id] = Math.max(0, fuelOf(h.breed.id) - 1);
+        store(save);
+      }
+    },
+    onLand: () => {
+      sound.land();
+      tick(true);
+      bits.burst('star', to.clone().setY(0.3), 22, 2.4, { colors: RAINBOW, size: 0.3, life: 1.2, up: 1.6, gravity: 2.6 });
+      addStars(spin ? 3 : 2, to.clone().setY(1.6));
+      getMuddy(h, 0.5);
+      if (mudOf(h.breed.id) > 0.4) setTimeout(() => !bubble && mode === 'farm' && say(h, 'Muddy! Hose me down?'), 1300);
+      rest.set(h.breed.id, 4 + Math.random() * 5);
+    },
+  });
+  watch = { at: mid, until: clock.value + 3.6 };
+}
+function hop(h: Horse): void {
+  if (h.busy) return;
+  h.jump(h.position.clone().add(new THREE.Vector3(Math.sin(h.heading), 0, Math.cos(h.heading)).multiplyScalar(0.35)), 0.55, { onTakeoff: () => sound.hop(), onLand: () => sound.land() });
+}
+function say(h: Horse, text: string): void {
+  bubble = { horse: h, text, until: clock.value + 2.6 };
+}
+function askJump(h: Horse): void {
+  if (h.busy) return;
+  if (fuelOf(h.breed.id) > 0) rainbowJump(h, false, Math.random() < 0.3);
+  else {
+    hop(h);
+    say(h, 'No rainbows left. Rugbrød?');
+  }
+}
+
+/** What horses do when nobody asks. */
+function daydream(h: Horse, dt: number): void {
+  if (h.busy || meal?.horse === h || washing?.horse === h) return;
+  const id = h.breed.id;
+  const left = (rest.get(id) ?? 0) - dt;
+  rest.set(id, left);
+  if (id === selected) {
+    if (h.activity === 'walk' || h.activity === 'graze') h.stop();
+    h.lookAt = camera.position;
+    return;
+  }
+  if (left > 0) return;
+  const r = Math.random();
+  rest.set(id, 3 + Math.random() * 5);
+  h.lookAt = null;
+  if (r < 0.4) {
+    let to = new THREE.Vector3();
+    for (let i = 0; i < 12; i++) {
+      to = new THREE.Vector3((Math.random() - 0.5) * 6.4, 0, washing ? -5 + Math.random() * 2.6 : -4.8 + Math.random() * 6);
+      const free = [...horses.values()].every((o) => o === h || o.position.distanceTo(to) > 1.9);
+      if (free && Math.hypot(to.x - meadow.stump.x, to.z - meadow.stump.z) > 1.7) break;
+    }
+    h.goTo(to, Math.random() < 0.3);
+  } else if (r < 0.58) h.activity = 'graze';
+  else if (r < 0.74) {
+    h.stop();
+    h.lookAt = camera.position;
+  } else if (r < 0.9) hop(h);
+  else if (fuelOf(id) > 1 && !meal && !selected && !washing) rainbowJump(h);
+  else h.stop();
+}
+const still = (h: Horse): boolean => meal?.horse === h || washing?.horse === h;
+/** Nobody walks through anybody, or through the table. */
+function personalSpace(dt: number): void {
+  const all = [...horses.values()];
+  all.forEach((a, i) => {
+    if (a.airborne) return;
+    for (const b of all.slice(i + 1)) {
+      if (b.airborne) continue;
+      const d = a.position.clone().sub(b.position).setY(0);
+      const gap = 1.35 - d.length();
+      if (gap <= 0) continue;
+      d.normalize().multiplyScalar(gap * Math.min(1, dt * 4) * 0.5);
+      if (!still(a)) a.position.add(d);
+      if (!still(b)) b.position.sub(d);
+    }
+    if (!still(a)) {
+      const d = a.position.clone().sub(meadow.stump).setY(0);
+      const room = meal ? 2.6 : 1.25;
+      if (d.length() < room) a.position.add(d.setLength((room - d.length()) * Math.min(1, dt * 4)));
+    }
+  });
+}
+
+// ---------------------------------------------------------------- the kitchen
+const kitchen = new Kitchen(env);
+let spread = 0; // seconds since coverage was last measured
+let covered = 0;
+kitchen.onSpread = (speed, loaded) => {
+  if (loaded) sound.squish(speed);
+  tick(false, 90);
+};
+kitchen.onHit = (v) => {
+  sound.drop(v);
+  tick(false, 60);
+};
+kitchen.onTop = () => {
+  sound.sprinkle();
+  tick();
+};
+const spoonfuls = (): number => Object.values(kitchen.bread.used).reduce((a, b) => a + (b ?? 0), 0);
+function hint(): void {
+  const n = spoonfuls();
+  ui.ready(n > 0);
+  if (n === 0) ui.hint('Pick something to spread');
+  else if (kitchen.bread.helpings > 2 && covered > 0.82) ui.hint('That’s a rugbrødsmad!');
+  else if (covered > 0.82) ui.hint(kitchen.bread.toppings.length ? 'A bit more on top?' : 'All the way out! Now something on top');
+  else if (kitchen.tool.kind === 'topping') ui.hint('Tap or drag on the bread');
+  else if (covered > 0.5) ui.hint(n < 2 ? 'Out to the edges, or one more spoonful' : 'Out to the edges');
+  else ui.hint('Drag your finger to spread it');
+}
+function cook(id: string): void {
+  if (switching || meal || washing) return;
+  switching = true;
+  cookingFor = breedById(id);
+  unlock();
+  void ui.wipe(() => {
+    mode = 'kitchen';
+    selected = null;
+    kitchen.fresh();
+    kitchen.tool = { kind: 'finger' };
+    covered = 0;
+    ui.tool('finger');
+    ui.bubble(null);
+    ui.kitchen(true, cookingFor);
+    hint();
+    resize();
+    switching = false;
+  });
+}
+function leaveKitchen(after?: () => void): void {
+  if (switching) return;
+  switching = true;
+  void ui.wipe(() => {
+    mode = 'farm';
+    ui.kitchen(false);
+    after?.();
+    switching = false;
+    resize();
+    view();
+  });
+}
+function serve(): void {
+  if (switching || spoonfuls() === 0) return;
+  const eater = cookingFor;
+  leaveKitchen(() => {
+    const bread = kitchen.take();
+    const m: Meal = { coverage: bread.sim.coverage(), toppings: bread.helpings, used: bread.used };
+    const h = horses.get(eater.id)!;
+    bread.group.scale.setScalar(0.52);
+    bread.group.position.copy(meadow.stump);
+    bread.group.rotation.set(0, 0.06, 0);
+    farm.add(bread.group);
+    meal = { horse: h, bread, score: taste(m, eater), bites: 0, eating: false };
+    const spot = meadow.stump.clone().add(new THREE.Vector3(-1.62 * eater.size, 0, 0)).setY(0);
+    const start = (): void => {
+      h.place(spot.x, spot.z, h.heading);
+      h.lookAt = null;
+      const turnTo = (): void => {
+        if (!meal) return;
+        const off = Math.atan2(Math.sin(Math.PI / 2 - h.heading), Math.cos(Math.PI / 2 - h.heading));
+        h.root.rotation.y += off * 0.14;
+        if (Math.abs(off) > 0.03) requestAnimationFrame(turnTo);
+        else {
+          h.root.rotation.y = Math.PI / 2;
+          h.activity = 'eat';
+          meal.eating = true;
+        }
+      };
+      turnTo();
+    };
+    h.onBite = () => bite();
+    // Near already: just walk over. Otherwise come trotting in from the side.
+    if (h.position.distanceTo(spot) > 3) h.place(spot.x - 2.6, spot.z - 0.8, 1.2);
+    h.goTo(spot, true, start);
+  });
+}
+function bite(): void {
+  if (!meal) return;
+  const { bread, horse, score } = meal;
+  const left = bread.bite(6);
+  meal.bites++;
+  sound.munch();
+  tick();
+  const at = meadow.stump.clone().add(new THREE.Vector3(-0.3 + 0.1 * meal.bites, 0.14, 0));
+  bits.burst('crumb', at, 12, 1.1, { colors: ['#6b4228', '#a87445', '#e9c78b'], size: 0.06, life: 0.8, up: 1.3, gravity: 6 });
+  if (left > 0) return;
+  // All gone: how was it?
+  meal.horse.stop();
+  bread.dispose();
+  save.served++;
+  save.fuel[horse.breed.id] = Math.min(MAX_FUEL, fuelOf(horse.breed.id) + score.fuel);
+  store(save);
+  horse.happy = 2;
+  const head = horse.point('head', [0, 2.1, 0.8]);
+  bits.burst('heart', head, score.points * 5 + (score.loved ? 6 : 0), 0.9, { colors: ['#ff5f8f', '#ff9dbb', '#ffc2d2'], size: 0.3, life: 1.5, up: 1.2 });
+  sound.love();
+  ui.note(score.loved ? `${horse.breed.name} loves it! ${score.fuel} rainbows` : `${['Mums!', 'So good!', 'Best rugbrød in Denmark!'][score.points - 1]} ${score.fuel} ${score.fuel === 1 ? 'rainbow' : 'rainbows'}`, 3200);
+  meal = null;
+  setTimeout(() => rainbowJump(horse, false, score.points === 3), 900);
+}
+
+// ---------------------------------------------------------------- the hose
+const WASH_AT = new THREE.Vector3(-0.25, 0, 0.3);
+let washing: { horse: Horse; start: number; facing: number; ready: boolean; done: boolean; at: { x: number; y: number } | null; check: number; best: number; stuck: number; turns: number } | null = null;
+function wash(id: string): void {
+  const h = horses.get(id);
+  if (!h || mode !== 'farm' || switching || meal || washing || h.busy) return;
+  unlock();
+  switching = true;
+  void ui.wipe(() => {
+    switching = false;
+    mode = 'wash';
+    selected = null;
+    watch = null;
+    bubble = null;
+    orbit.yaw = 0;
+    orbit.pitch = 0.12;
+    orbit.zoom = 1;
+    h.stop();
+    h.lookAt = null;
+    h.place(WASH_AT.x, WASH_AT.z, 1.25);
+    h.activity = 'wash';
+    // The others watch from a dry distance.
+    let i = 0;
+    for (const o of horses.values()) if (o !== h && o.position.z > -2.4 && !o.busy) o.place(-1.9 + 1.9 * i++, -3.4 - (i % 2) * 0.9, 0.3 - 0.3 * i);
+    washing = { horse: h, start: Math.max(0.05, h.dirt()), facing: 1.25, ready: true, done: false, at: null, check: 0, best: 1, stuck: 0, turns: 0 };
+    hose.hold(true);
+    ui.washing(true);
+    ui.clean(0, 'Point the hose at the mud');
+    aim(1);
+  });
+}
+function endWash(): void {
+  if (!washing) return;
+  const { horse } = washing;
+  if (horse.activity === 'wash') horse.activity = 'idle';
+  save.mud[horse.breed.id] = washing.done ? 0 : Math.min(mudOf(horse.breed.id), horse.dirt());
+  store(save);
+  washing = null;
+  sound.hose(false);
+  hose.hold(false);
+  mode = 'farm';
+  ui.washing(false);
+  rest.set(horse.breed.id, 3);
+}
+function washStep(dt: number): void {
+  const w = washing;
+  if (!w) return;
+  const h = w.horse;
+  const off = Math.atan2(Math.sin(w.facing - h.heading), Math.cos(w.facing - h.heading));
+  h.root.rotation.y += off * Math.min(1, dt * 4);
+  if (w.at && !w.done) {
+    ray.setFromCamera(ndc(w.at.x, w.at.y), camera);
+    const hit = h.rinse(ray.ray, dt);
+    let at = hit?.at;
+    let normal = hit?.normal;
+    if (!at) {
+      // Past the horse: onto the grass, or off into the evening.
+      at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3()) ?? undefined;
+      if (!at || at.distanceTo(camera.position) > 16) at = ray.ray.at(14, new THREE.Vector3());
+      normal = new THREE.Vector3(0, 1, 0);
+    }
+    hose.spray(at, normal!, dt);
+    sound.hose(true, !!hit);
+    if (hit) tick(false, 110);
+    // Brown water flies off for as long as there is mud to fly.
+    if (hit) for (let i = Math.min(6, Math.ceil(hit.mud / 0.12)); i > 0; i--) {
+      const v = new THREE.Vector3().randomDirection().multiplyScalar(1.5).addScaledVector(hit.normal, 1.3);
+      v.y += 0.6;
+      bits.emit('crumb', hit.at, v, { color: ['#6b4327', '#4a2c1a', '#8a5a36'][i % 3]!, size: 0.04 + Math.random() * 0.11, life: 0.8, gravity: 7 });
+    }
+  } else {
+    hose.stop();
+    sound.hose(false);
+  }
+  if (w.done) return;
+  w.check += dt;
+  if (w.check < 0.2) return;
+  w.check = 0;
+  const left = h.dirt();
+  const share = Math.max(0, Math.min(1, 1 - (left - 0.09) / Math.max(0.01, w.start - 0.09)));
+  const near = h.dirt(camera.position);
+  if (left < w.best - 0.004) {
+    w.best = left;
+    w.stuck = 0;
+  } else if (w.at) w.stuck += 0.2;
+  // The last specks sit where no hose can reach: close enough is clean.
+  if (left < 0.09 || (w.turns >= 2 && w.stuck > 1.6 && left < 0.25)) {
+    w.done = true;
+    w.at = null;
+    h.scrubAll();
+    ui.clean(1, 'Squeaky clean!');
+    h.wet = 1;
+    sound.shake();
+    h.shake(() => {
+      sound.friend();
+      addStars(3, h.point('head', [0, 2.1, 0.8]));
+      bits.burst('heart', h.point('head', [0, 2.1, 0.8]), 8, 0.9, { colors: ['#ff5f8f', '#ff9dbb'], size: 0.28, life: 1.4, up: 1.1 });
+      setTimeout(() => {
+        endWash();
+        hop(h);
+      }, 1100);
+    });
+    return;
+  }
+  const turned = Math.abs(off) < 0.15;
+  if (turned && (near < 0.05 || w.stuck > 2.4)) {
+    w.stuck = 0;
+    w.turns++;
+    // This side is done: show the other one, or the front, wherever the mud is.
+    let best = w.facing, most = 0;
+    for (const f of [1.25, -1.25, 0.1]) {
+      if (Math.abs(f - w.facing) < 0.1) continue;
+      const side = h.position.clone().add(new THREE.Vector3(0, 1, 6).applyAxisAngle(new THREE.Vector3(0, 1, 0), h.heading - f));
+      const d = h.dirt(side);
+      if (d > most) { most = d; best = f; }
+    }
+    w.facing = best;
+    ui.clean(share, 'Now the other side!');
+  } else if (turned) ui.clean(share, share > 0.7 ? 'Nearly there' : 'Point the hose at the mud');
+}
+function shakeDrops(h: Horse): void {
+  const p = h.point('body', [(Math.random() - 0.5) * 0.7, 0.8 + Math.random() * 0.6, (Math.random() - 0.5) * 1.2]);
+  bits.emit('drop', p, new THREE.Vector3((Math.random() - 0.5) * 5, 1.5 + Math.random() * 2, (Math.random() - 0.5) * 5), { color: Math.random() < 0.35 ? RAINBOW[Math.floor(Math.random() * 6)]! : '#d9f3ff', size: 0.12, life: 0.9, gravity: 6 });
+}
+
+// ---------------------------------------------------------------- interface
+/** Things you carry (and the water you aim) sit a little above the fingertip, where you can see them. */
+const LIFT = matchMedia('(pointer: coarse)').matches ? 58 : 0;
+function dolloped(): void {
+  kitchen.tool = { kind: 'finger' };
+  ui.tool('finger');
+  sound.plop();
+  tick(true);
+  covered = kitchen.bread.sim.coverage();
+  hint();
+}
+let update: UpdateState = { kind: 'current' };
+const ui = new Ui({
+  select: (id) => {
+    selected = id;
+    if (id) {
+      const h = horses.get(id)!;
+      h.happy = 0.8;
+      sound.love();
+    }
+    sound.tap();
+  },
+  makeBread: cook,
+  wash,
+  jump: () => selected && askJump(horses.get(selected)!),
+  befriend: () => {
+    const b = nextFriend(save);
+    if (!b) return;
+    if (save.stars < b.cost) return ui.note(`${b.name} the ${b.kind.toLowerCase()} comes for ${b.cost} stars. Rainbows make stars!`, 3400);
+    save.stars -= b.cost;
+    save.owned.push(b.id);
+    save.fuel[b.id] = 2;
+    store(save);
+    moveIn(b, save.owned.length - 1, true);
+    sound.friend();
+    ui.note(`Welcome, ${b.name}!`, 3400);
+  },
+  spoon: (id) => {
+    if (spoonfuls() >= 5) return ui.hint('That’s plenty! Spread it out');
+    kitchen.spoon(id);
+    dolloped();
+  },
+  carry: (what, x, y) => {
+    if (what.kind === 'spoon' && spoonfuls() >= 5) return ui.hint('That’s plenty! Spread it out');
+    kitchen.hover(what, ndc(x, y - LIFT));
+  },
+  letGo: () => {
+    const what = kitchen.release();
+    if (what?.kind === 'spoon') dolloped();
+    else if (what) {
+      kitchen.tool = what;
+      ui.tool(what.id);
+      hint();
+    }
+  },
+  finger: () => {
+    kitchen.tool = { kind: 'finger' };
+    ui.tool('finger');
+    hint();
+  },
+  topping: (id) => {
+    kitchen.tool = { kind: 'topping', id };
+    ui.tool(id);
+    sound.tap();
+    hint();
+  },
+  restart: () => {
+    kitchen.fresh();
+    covered = 0;
+    kitchen.tool = { kind: 'finger' };
+    ui.tool('finger');
+    hint();
+  },
+  serve,
+  leave: () => (mode === 'wash' ? endWash() : leaveKitchen()),
+  sound: (on) => {
+    save.sound = on;
+    setSound(on);
+    store(save);
+  },
+  checkUpdate: () => {
+    ui.updateButton('Checking…');
+    void look().then(() => ui.updateButton(update.kind === 'current' ? 'You have the newest' : update.kind === 'offline' ? 'No connection. Try again' : 'New version found!'));
+  },
+  installUpdate: () => void install(),
+});
+ui.setPortraits(portraits());
+ui.setVersion(buildLabel(BUILD));
+
+async function look(): Promise<void> {
+  update = await checkForUpdate();
+  if (update.kind === 'web') ui.update('New version');
+  else if (update.kind === 'apk') ui.update('Get the new app');
+}
+let installing = false;
+async function install(): Promise<void> {
+  if (installing) return;
+  installing = true;
+  const progress = (p: number): void => ui.update('Updating…', p);
+  try {
+    if (update.kind === 'web') {
+      try {
+        await installWebUpdate(update, progress);
+      } catch {
+        // The in-place update didn't take: the whole app is the sure way.
+        update = { kind: 'apk', url: update.apk };
+      }
+    }
+    if (update.kind === 'apk') {
+      const how = await installApk(update.url, progress);
+      if (how === 'allow-first') ui.note('Allow Unicorn Farm to install updates, then come back and tap again', 6000);
+      ui.update('Get the new app');
+    }
+  } catch {
+    ui.update('Try again');
+  } finally {
+    installing = false;
+  }
+}
+
+// ---------------------------------------------------------------- touch
+const orbit = { yaw: 0, pitch: 0.17, zoom: 1 };
+const cam = { at: new THREE.Vector3(0, 1.4, -0.4), dist: 13, pitch: 0.17, yaw: 0 };
+const pointers = new Map<number, { x: number; y: number }>();
+let press: { x: number; y: number; moved: number; horse: Horse | null; petting: number } | null = null;
+let pinch = 0;
+const ndc = (x: number, y: number): THREE.Vector2 => new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2);
+const ray = new THREE.Raycaster();
+function horseAt(x: number, y: number): Horse | null {
+  ray.setFromCamera(ndc(x, y), camera);
+  let best: Horse | null = null, near = 1e9;
+  for (const h of horses.values()) {
+    for (const [bone, at, r] of [['body', [0, 0.95, 0], 0.62], ['head', [0, 1.8, 0.8], 0.42], ['neck', [0, 1.35, 0.5], 0.34], ['body', [0, 0.4, 0], 0.45]] as const) {
+      const p = h.point(bone, [...at]);
+      const d = p.distanceTo(camera.position);
+      if (ray.ray.distanceToPoint(p) < r + 0.06 && d < near) {
+        near = d;
+        best = h;
+      }
+    }
+  }
+  return best;
+}
+canvas.addEventListener('pointerdown', (e) => {
+  unlock();
+  try { canvas.setPointerCapture(e.pointerId); } catch { /* a pointer that is already gone */ }
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (mode === 'kitchen') {
+    if (pointers.size === 1) kitchen.down(ndc(e.clientX, e.clientY));
+    return;
+  }
+  if (mode === 'wash') {
+    if (washing) washing.at = { x: e.clientX, y: e.clientY - LIFT };
+    return;
+  }
+  if (pointers.size === 1) press = { x: e.clientX, y: e.clientY, moved: 0, horse: horseAt(e.clientX, e.clientY), petting: 0 };
+  else press = null;
+  pinch = 0;
+});
+canvas.addEventListener('pointermove', (e) => {
+  const p = pointers.get(e.pointerId);
+  if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX;
+  p.y = e.clientY;
+  if (mode === 'kitchen') {
+    if (pointers.size === 1) for (const c of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) kitchen.move(ndc(c.clientX, c.clientY));
+    return;
+  }
+  if (mode === 'wash') {
+    if (washing?.at) washing.at = { x: e.clientX, y: e.clientY - LIFT };
+    return;
+  }
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()] as [{ x: number; y: number }, { x: number; y: number }];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinch) orbit.zoom = THREE.MathUtils.clamp(orbit.zoom * (pinch / d), 0.55, 1.35);
+    pinch = d;
+    return;
+  }
+  if (!press) return;
+  press.moved += Math.hypot(dx, dy);
+  // Stroking the chosen horse pets it; anywhere else looks around.
+  if (press.horse && press.horse.breed.id === selected && !press.horse.busy) {
+    if (press.moved > 12) {
+      const h = press.horse;
+      h.activity = 'petted';
+      press.petting += Math.hypot(dx, dy);
+      if (press.petting > 55) {
+        press.petting = 0;
+        ray.setFromCamera(ndc(e.clientX, e.clientY), camera);
+        const at = ray.ray.at(camera.position.distanceTo(h.position) - 1, new THREE.Vector3());
+        bits.emit('heart', at, new THREE.Vector3((Math.random() - 0.5) * 0.5, 0.9, 0), { color: ['#ff5f8f', '#ff9dbb', '#ff7a6a'][Math.floor(Math.random() * 3)]!, size: 0.24, life: 1.3 });
+        sound.love();
+        tick();
+      }
+    }
+    return;
+  }
+  orbit.yaw = THREE.MathUtils.clamp(orbit.yaw - dx * 0.0055, -1.15, 1.15);
+  orbit.pitch = THREE.MathUtils.clamp(orbit.pitch + dy * 0.004, 0.06, 0.62);
+});
+const release = (e: PointerEvent): void => {
+  if (!pointers.delete(e.pointerId)) return;
+  if (mode === 'kitchen') {
+    kitchen.up();
+    covered = kitchen.bread.sim.coverage();
+    hint();
+    return;
+  }
+  if (mode === 'wash') {
+    if (washing && !pointers.size) washing.at = null;
+    return;
+  }
+  if (press?.horse?.activity === 'petted') press.horse.stop();
+  if (press && press.moved < 10 && e.type === 'pointerup' && !meal) {
+    const h = press.horse;
+    if (!h) selected = null;
+    else if (h.breed.id === selected) askJump(h);
+    else {
+      selected = h.breed.id;
+      hop(h);
+      h.happy = 0.9;
+    }
+  }
+  press = null;
+};
+canvas.addEventListener('pointerup', release);
+canvas.addEventListener('pointercancel', release);
+canvas.addEventListener('wheel', (e) => (orbit.zoom = THREE.MathUtils.clamp(orbit.zoom * (1 + e.deltaY * 0.001), 0.55, 1.35)), { passive: true });
+
+function resize(): void {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  bits.scale.value = (h * renderer.getPixelRatio()) / (2 * Math.tan((camera.fov * Math.PI) / 360));
+  if (mode === 'kitchen') kitchen.resize(w, h, ui.freeSpace());
+}
+addEventListener('resize', resize);
+
+function aim(dt: number): void {
+  const wide = Math.max(0.62, Math.min(1.25, 0.5 / camera.aspect));
+  const want = new THREE.Vector3(0, 1.75, -0.9);
+  let dist = 12.6 * wide, pitch = orbit.pitch, yaw = orbit.yaw;
+  if (watch && clock.value > watch.until) watch = null;
+  if (watch) {
+    want.copy(watch.at);
+    dist = 13.6 * wide;
+  } else if (washing) {
+    want.copy(WASH_AT).setY(1.05);
+    dist = 7.4 * wide;
+  } else if (meal) {
+    // Looking down over the plate, as in the kitchen: that's where a rugbrødsmad looks its best.
+    want.copy(meadow.stump).add(new THREE.Vector3(-0.28, 0.12, 0.06));
+    dist = 4.5 * wide;
+    pitch = 0.92;
+    yaw = 0.3;
+  } else if (selected) {
+    const h = horses.get(selected)!;
+    // Above the card: aim lower than the horse's middle.
+    want.copy(h.position).setY(0.78 + h.position.y * 0.6);
+    dist = 7.6 * wide;
+  }
+  dist *= orbit.zoom;
+  const k = 1 - Math.exp(-dt * 3.4);
+  cam.at.lerp(want, k);
+  cam.dist += (dist - cam.dist) * k;
+  // Fingers steer directly; the meal's own angle glides in and out.
+  const free = !meal && Math.abs(cam.pitch - pitch) < 0.06;
+  cam.pitch += (pitch - cam.pitch) * (free ? 1 : k);
+  cam.yaw += (yaw - cam.yaw) * (free ? 1 : k);
+  camera.position.set(
+    cam.at.x + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist,
+    Math.max(0.5, cam.at.y + Math.sin(cam.pitch) * cam.dist),
+    cam.at.z + Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist,
+  );
+  camera.lookAt(cam.at);
+}
+
+function step(dt: number): void {
+  clock.value += dt;
+  if (mode === 'kitchen') {
+    kitchen.update(dt);
+    spread += dt;
+    if (spread > 0.4 && pointers.size) {
+      spread = 0;
+      covered = kitchen.bread.sim.coverage();
+      hint();
+    }
+    return;
+  }
+  for (const h of horses.values()) {
+    daydream(h, dt);
+    h.update(dt);
+  }
+  personalSpace(dt);
+  washStep(dt);
+  if (washing?.horse.activity === 'shake') for (let i = 0; i < 3; i++) shakeDrops(washing.horse);
+  meal?.bread.update(dt);
+  meadow.update(dt);
+  for (let i = rainbows.length - 1; i >= 0; i--) {
+    if (!rainbows[i]!.update(dt)) rainbows.splice(i, 1)[0]!.dispose();
+  }
+  // Glitter from everyone who is in the air
+  for (const h of horses.values()) {
+    if (h.airborne && h.position.y > 0.9 && Math.random() < dt * 40) {
+      bits.emit('star', h.point('body', [0, 0.8, -0.8]), new THREE.Vector3().randomDirection().multiplyScalar(0.6), { color: RAINBOW[Math.floor(Math.random() * 6)]!, size: 0.24, life: 1, gravity: 0.8 });
+    }
+  }
+  bits.update(dt);
+  aim(dt);
+  camera.updateMatrixWorld();
+  hose.update();
+  ui.quiet(!!watch || !!meal);
+  if (bubble && (clock.value > bubble.until || meal)) bubble = null;
+  if (bubble) {
+    const p = bubble.horse.point('head', [0, 2.75, 0.8]).project(camera);
+    const x = (p.x * 0.5 + 0.5) * innerWidth;
+    ui.bubble({ x: THREE.MathUtils.clamp(x, 125, innerWidth - 125), y: (0.5 - p.y * 0.5) * innerHeight }, bubble.text);
+  } else ui.bubble(null);
+  view();
+}
+const draw = (): void => (mode === 'kitchen' ? renderer.render(kitchen.scene, kitchen.camera) : renderer.render(farm, camera));
+
+/** Android's back button: one step back, and out of the app from the meadow. */
+if (isNativeApp()) {
+  void import('@capacitor/app').then(({ App }) =>
+    App.addListener('backButton', () => {
+      if (ui.settingsOpen) ui.closeSettings();
+      else if (mode === 'kitchen') leaveKitchen();
+      else if (mode === 'wash') endWash();
+      else if (selected) selected = null;
+      else void App.exitApp();
+    }),
+  );
+}
+
+resize();
+aim(1);
+let before = performance.now();
+/** A phone that can't keep up gets fewer pixels instead of a stutter. */
+let slow = 0, frames = 0;
+function pace(ms: number): void {
+  if (ms > 200) return; // came back from the background
+  frames++;
+  if (ms > 25) slow++;
+  if (frames < 120) return;
+  const ratio = renderer.getPixelRatio();
+  if (slow > 60 && ratio > 1) {
+    renderer.setPixelRatio(Math.max(1, ratio - 0.35));
+    resize();
+  }
+  frames = slow = 0;
+}
+renderer.setAnimationLoop((now: number) => {
+  pace(now - before);
+  const dt = Math.min(0.05, Math.max(0, (now - before) / 1000));
+  before = now;
+  step(dt);
+  draw();
+});
+document.body.classList.remove('loading');
+// Only a build that really got this far counts as working; otherwise the updater rolls back.
+markAppReady();
+void look();
+
+if (import.meta.env.DEV) Object.assign(window, { game: { farm, step, draw, horses, save, kitchen, cook, serve, askJump, rainbowJump, ui, orbit, bits, camera, renderer, wash, washing: () => washing, getMuddy, select: (id: string | null) => (selected = id), pause: () => renderer.setAnimationLoop(null), hint, state: () => ({ mode, selected, meal: !!meal, covered }) } });

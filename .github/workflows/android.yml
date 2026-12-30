@@ -1,0 +1,50 @@
+# Build the Android app on every push to main and publish it at one fixed link:
+#   https://github.com/JacobKjaerulffFurberg/unicorn-farm/releases/download/android-latest/unicorn-farm.apk
+# Open that on the phone to install (or update: every build is signed with the same key).
+name: Android app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write # to update the android-latest release
+
+concurrency:
+  group: android
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      # Stamped with the commit time, the same stamp the web update gets.
+      - name: Build the web files
+        run: |
+          export BUILD_ID=$(git log -1 --format=%ct)000
+          npm run build
+      - run: npx cap sync android
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+      - name: Publish as the newest APK
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk unicorn-farm.apk
+          gh release view android-latest >/dev/null 2>&1 || gh release create android-latest --prerelease --target "$GITHUB_SHA" --title "Unicorn Farm: newest Android build" --notes "Open unicorn-farm.apk on an Android phone to install or update. Rebuilt on every push."
+          gh release upload android-latest unicorn-farm.apk --clobber
