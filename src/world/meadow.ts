@@ -1,6 +1,8 @@
-/** The farm: a Danish summer evening with a half-timbered house, a rapeseed field and a flag. */
+/** The farm: a Danish summer evening with a half-timbered house, a rapeseed field and a unicorn flag. */
 import * as THREE from 'three';
 import { clock } from '../horse/materials';
+import { unicornFlag } from './flag';
+import { buildStump } from './stump';
 
 const rand = (() => {
   let s = 4242;
@@ -135,7 +137,7 @@ function house(): THREE.Group {
 export class Meadow {
   readonly group = new THREE.Group();
   readonly sun: THREE.DirectionalLight;
-  readonly stump = new THREE.Vector3(1.75, 0.5, 1.15);
+  readonly stump = new THREE.Vector3(1.75, 0.506, 1.15);
   private readonly clouds: THREE.Object3D[] = [];
   private readonly flag: THREE.Mesh;
   private readonly sails = new THREE.Group();
@@ -237,18 +239,7 @@ export class Meadow {
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 10), mat('#ffd15a', { metalness: 0.7, roughness: 0.25 }));
     knob.position.set(0.6, 5.65, -8.6);
     g.add(pole, knob);
-    const c = document.createElement('canvas');
-    c.width = 370;
-    c.height = 280;
-    const k = c.getContext('2d')!;
-    k.fillStyle = '#d8203a';
-    k.fillRect(0, 0, 370, 280);
-    k.fillStyle = '#fff';
-    k.fillRect(120, 0, 40, 280);
-    k.fillRect(0, 120, 370, 40);
-    const ft = new THREE.CanvasTexture(c);
-    ft.colorSpace = THREE.SRGBColorSpace;
-    this.flag = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.32, 18, 8).translate(0.875, 0, 0), new THREE.MeshStandardMaterial({ map: ft, side: THREE.DoubleSide, roughness: 0.8 }));
+    this.flag = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.32, 30, 14).translate(0.875, 0, 0), new THREE.MeshStandardMaterial({ map: unicornFlag(), side: THREE.DoubleSide, roughness: 0.75 }));
     this.flag.position.set(0.64, 4.8, -8.6);
     this.flag.castShadow = true;
     g.add(this.flag);
@@ -278,26 +269,8 @@ export class Meadow {
       }
     });
 
-    // The table: a tree stump with rings
-    const rings = document.createElement('canvas');
-    rings.width = rings.height = 256;
-    const r = rings.getContext('2d')!;
-    r.fillStyle = '#e9c190';
-    r.fillRect(0, 0, 256, 256);
-    r.strokeStyle = '#b98654';
-    for (let i = 1; i < 15; i++) {
-      r.globalAlpha = 0.35 + rand(0, 0.4);
-      r.lineWidth = rand(1, 3.4);
-      r.beginPath();
-      r.ellipse(128 + i * 0.6, 128 - i * 0.4, i * 8.4, i * 8.1, 0, 0, 7);
-      r.stroke();
-    }
-    const rt = new THREE.CanvasTexture(rings);
-    rt.colorSpace = THREE.SRGBColorSpace;
-    const bark = mat('#8d6446');
-    const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.68, 0.5, 32), [bark, new THREE.MeshStandardMaterial({ map: rt, roughness: 0.8 }), bark]);
-    stump.position.set(this.stump.x, 0.25, this.stump.z);
-    stump.castShadow = stump.receiveShadow = true;
+    const stump = buildStump();
+    stump.position.set(this.stump.x, 0, this.stump.z);
     g.add(stump);
 
     for (let i = 0; i < 6; i++) {
@@ -465,7 +438,7 @@ export class Meadow {
       return [Math.cos(a) * r, Math.sin(a) * r];
     };
     const open = (x: number, z: number): boolean =>
-      Math.hypot(x - this.stump.x, z - this.stump.z) > 0.6 && !(Math.abs(x - HOUSE.x) < 3.9 && Math.abs(z - HOUSE.z) < 2.6) && lakeEdge(x, z) > 1.25 && Math.max(-z, Math.abs(x) * 1.02) < 13.7
+      Math.hypot(x - this.stump.x, z - this.stump.z) > 0.7 && !(Math.abs(x - HOUSE.x) < 3.9 && Math.abs(z - HOUSE.z) < 2.6) && lakeEdge(x, z) > 1.25 && Math.max(-z, Math.abs(x) * 1.02) < 13.7
       && !(z < -4.4 && z > -9.3 && Math.abs(x - (-4.4 + (z + 8.8) * 1.15) - 0.35 * Math.sin(z * 1.3)) < 0.5);
 
     // A tuft: soft curved blades, as light as the meadow at the root and sunlit at the tip.
