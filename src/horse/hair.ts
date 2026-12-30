@@ -16,8 +16,8 @@ const SOLID: { bone: BoneName; a: V3; b: V3; ra: number; rb: number; wing?: bool
   { bone: 'body', a: [0, 0.93, -0.36], b: [0, 0.95, 0.28], ra: 0.335, rb: 0.34 },
   { bone: 'neck', a: [0, 1.06, 0.38], b: [0, 1.56, 0.66], ra: 0.265, rb: 0.185 },
   { bone: 'head', a: [0, 1.79, 0.7], b: [0, 1.65, 0.95], ra: 0.3, rb: 0.2 },
-  { bone: 'body', a: [0.27, 1.03, 0.08], b: [0.29, 0.95, -0.5], ra: 0.15, rb: 0.1, wing: true },
-  { bone: 'body', a: [-0.27, 1.03, 0.08], b: [-0.29, 0.95, -0.5], ra: 0.15, rb: 0.1, wing: true },
+  { bone: 'body', a: [0.27, 1.03, 0.08], b: [0.29, 0.95, -0.6], ra: 0.15, rb: 0.1, wing: true },
+  { bone: 'body', a: [-0.27, 1.03, 0.08], b: [-0.29, 0.95, -0.6], ra: 0.15, rb: 0.1, wing: true },
 ];
 
 export class Hair {
