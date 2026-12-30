@@ -303,7 +303,7 @@ export class Hair {
         pts[k + 1] = pts[k - 2]! + dy * f;
         pts[k + 2] = pts[k - 1]! + dz * f;
         // Hair lies on the horse, not in it.
-        const gap = 0.036 * scale;
+        const gap = 0.026 * scale;
         for (const c of solid) {
           const px = pts[k]! - c.a.x, py = pts[k + 1]! - c.a.y, pz = pts[k + 2]! - c.a.z;
           const u = Math.min(1, Math.max(0, (px * c.d.x + py * c.d.y + pz * c.d.z) / c.l2));

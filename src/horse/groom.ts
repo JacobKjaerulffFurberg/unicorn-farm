@@ -4,7 +4,7 @@
  * A closed layer underneath keeps the skin from ever showing.
  */
 import * as THREE from 'three';
-import { normalAt, pushOut, type BoneName } from './body';
+import { normalAt, pushOut, sdf, type BoneName } from './body';
 import { POINTS } from './strands';
 
 export interface Guide {
@@ -72,9 +72,17 @@ function gripAt(p: THREE.Vector3): Guide['grip'] {
   const best = Math.min(...d), w = d.map((x) => Math.exp((best - x) / 0.12)), sum = w.reduce((a, b) => a + b, 0);
   return CREST.map(([bone], i): [BoneName, number] => [bone, w[i]! / sum]).filter(([, x]) => x > 0.01);
 }
+/** Down onto the horse, `gap` above the skin. */
+function lay(p: THREE.Vector3, gap: number): THREE.Vector3 {
+  const n = V(0, 0, 0);
+  for (let k = 0; k < 4; k++) p.addScaledVector(normalAt(p.x, p.y, p.z, n), gap - sdf(p.x, p.y, p.z));
+  return p;
+}
 const mix = THREE.MathUtils.lerp, step = THREE.MathUtils.smoothstep;
 // Saved flowers know their guide by number, so these stay as they are: mane left and right, forelock, tail.
 const MANE = 6, FRINGE = 4, TAIL = 8;
+/** Added after them: the crown, between the ears and down behind them, three on each side. */
+const CROWN = 3;
 
 function guides(r: () => number, winged: boolean, horned: boolean): Guide[] {
   const list: Guide[] = [];
@@ -99,7 +107,7 @@ function guides(r: () => number, winged: boolean, horned: boolean): Guide[] {
         // Back from the poll, then sweeping forward to the chest and out again at the tips.
         mix(root.z, tip.z, step(s, 0.05, 1)) - mix(0.13, 0.07, u) * Math.sin(Math.min(1, s * 1.4) * Math.PI) + (winged ? 0.035 : 0.075) * Math.sin((s - 0.35) * 5.2) * step(s, 0.35, 0.7),
       );
-      path.push(pushOut(v, 0.05 + 0.035 * s));
+      path.push(lay(v, 0.03 + 0.045 * Math.sin(Math.min(1, s * 2.6 + 0.12) * Math.PI) ** 2 + 0.015 * (1 - step(s, 0, 0.3))));
     }
     const at = list.length;
     add({ path, prev: i ? at - 1 : -1, next: i < MANE - 1 ? at + 1 : -1, partner: side > 0 ? at + MANE : at - MANE, bone: u < 0.25 ? 'head' : 'neck', out: V(side, 0.35, -0.2).normalize(), hang: mix(0.35, 0.88, Math.min(1, u * 1.6)), stiff: 0.8, lift: 0.062 });
@@ -134,6 +142,16 @@ function guides(r: () => number, winged: boolean, horned: boolean): Guide[] {
     const out = V(Math.cos(a), 0.1, Math.sin(a)).normalize();
     add({ path, prev: first + ((i + TAIL - 1) % TAIL), next: first + ((i + 1) % TAIL), partner: -1, bone: 'body', center, out, hang: 0.45, stiff: 0.42, lift: 0.08 }, (p, k) => p.clone().sub(center[k]!).normalize());
   }
+  // ---- the crown: from between the ears, round behind them and down into the mane.
+  const crown = [
+    [[0.0, 2.08, 0.63], [0.05, 2.1, 0.54], [0.15, 2.04, 0.48], [0.25, 1.92, 0.48], [0.3, 1.76, 0.5], [0.3, 1.58, 0.52], [0.26, 1.42, 0.54]],
+    [[0.0, 2.07, 0.55], [0.07, 2.07, 0.47], [0.17, 1.98, 0.42], [0.25, 1.83, 0.42], [0.28, 1.65, 0.44], [0.27, 1.46, 0.48], [0.27, 1.3, 0.5]],
+    [[0.0, 2.02, 0.47], [0.08, 1.99, 0.4], [0.17, 1.88, 0.37], [0.24, 1.73, 0.37], [0.26, 1.55, 0.4], [0.26, 1.36, 0.44], [0.29, 1.18, 0.47]],
+  ];
+  for (const side of [1, -1]) crown.forEach((path, i) => {
+    const at = list.length, n = path.length - 1;
+    add({ path: path.map(([x, y, z], k) => lay(V(side * x!, y!, z!), 0.03 + 0.016 * Math.sin(Math.min(1, (k / n) * 2 + 0.2) * Math.PI))), prev: i ? at - 1 : -1, next: i < CROWN - 1 ? at + 1 : -1, partner: side > 0 ? at + CROWN : at - CROWN, bone: 'head', out: V(side, 0.4, -0.4).normalize(), hang: 0.35, stiff: 1.1, lift: 0.05 });
+  });
   return list;
 }
 
@@ -214,29 +232,32 @@ export function groom(seed: number, winged: boolean, horned: boolean): Groom {
 
   // ---- the mane
   const span = 5 / 6; // the last colour ends at the withers, it doesn't run back into the first
-  for (const first of [0, MANE]) {
-    const flip = first ? -1 : 1;
-    // Closed underneath, from the crest down, its hem hidden and frayed.
+  /** Closed underneath, from the crest down, its hem hidden and frayed. */
+  const sheet = (first: number, count: number, flip: number, hue: [number, number]): void => {
     const COLS = 13, ROWS = 10;
     let last = -1;
     for (let i = 0; i <= COLS; i++) {
-      const u = i / COLS, g = mix(-0.75, MANE - 0.25, u), c = chain(first, MANE, g), rim = Math.min(1, Math.min(i, COLS - i));
+      const u = i / COLS, g = mix(-0.75, count - 0.25, u), c = chain(first, count, g), rim = Math.min(1, Math.min(i, COLS - i));
       const base = P.length / 3;
       for (let k = 0; k <= ROWS; k++) {
         // It folds back up inside itself to the crest, along the hem and at both ends: closed whichever way it swings.
         const down = Math.min(1, k / 7), back = Math.max(0, k - 7) / 3, tuck = Math.max(1 - rim, back);
         const s = 0.55 * (0.6 + 0.4 * Math.min(1, Math.min(i, COLS - i) / 3)) * down * (1 - tuck);
-        vertex(c, s, 0, [0, 0, mix(0.004, -0.08, tuck), mix(0.84, 0.72, tuck)], [0, 0, 0, 0.5], [u * span, u * 3.1, k / ROWS, 0], [-1, 0, 0, 0]);
+        vertex(c, s, 0, [0, 0, mix(0.004, -0.08, tuck), mix(0.84, 0.72, tuck)], [0, 0, 0, 0.5], [mix(hue[0], hue[1], u), u * 3.1, k / ROWS, 0], [-1, 0, 0, 0]);
       }
       if (last >= 0) for (let k = 0; k < ROWS; k++) if (flip > 0) quad(base + k, last + k, base + k + 1, last + k + 1); else quad(last + k, base + k, last + k + 1, base + k + 1);
       last = base;
     }
+  };
+  for (const first of [0, MANE]) {
+    const flip = first ? -1 : 1;
+    sheet(first, MANE, flip, [0, span]);
     const locks = (n: number, o: (i: number, u: number) => Style): void => {
       for (let i = 0; i < n; i++) {
         const u = (i + 0.5 + (r() - 0.5) * 0.7) / n;
         const s = o(i, u);
         // At the poll it stays on its own side: an end there would stick up between the ears.
-        lock(chain(first, MANE, u * MANE - 0.5), { tint: -flip, ...s, from: u < 0.16 || u > 0.9 ? 0 : (s.from ?? 0) });
+        lock(chain(first, MANE, u * MANE - 0.5), { tint: -flip, sink: 0.01, grow: [-0.17, 0.34], ...s, from: u < 0.16 || u > 0.9 ? 0 : (s.from ?? 0) });
       }
     };
     const color = (u: number, by: number): number => Math.min(span, Math.max(0, u * span + (r() - 0.5) * by));
@@ -283,6 +304,16 @@ export function groom(seed: number, winged: boolean, horned: boolean): Groom {
     const inside = (): [number, number, number, number] => [Math.floor(r() * 3), r() * 6.28, 0.5, 0.3];
     ring(10, (i, u) => ({ to: 0.8 + 0.2 * r(), taper: 2.6, width: 0.036 + 0.024 * r(), arch: 0.018, lift: 0.028 + 0.008 * (i % 2), flick: 0.03, shade: 1.04, wave: 0.05, phase: 1 + r(), drift: (r() - 0.5) * 0.14, color: u + (r() - 0.5) * 0.25, rings: 18, across: 2, root: 0.2, braid: inside() }));
     ring(7, (_, u) => ({ to: 0.86 + 0.14 * r(), width: 0.011, arch: 0.004, lift: 0.035, flick: 0.04, shade: 1.05, wave: 0.07, phase: 1 + r(), drift: (r() - 0.5) * 0.12, color: u + (r() - 0.5) * 0.3, rings: 13, across: 2, braid: inside() }));
+  }
+  // ---- the crown
+  for (const side of [0, 1]) {
+    const first = Z + TAIL + side * CROWN, flip = side ? -1 : 1;
+    sheet(first, CROWN, flip, [0, 0.05]);
+    const put = (n: number, o: (i: number) => Partial<Style>): void => {
+      for (let i = 0; i < n; i++) lock(chain(first, CROWN, ((i + 0.5 + (r() - 0.5) * 0.5) / n) * CROWN - 0.5), { from: (side + i) % 2 ? -0.17 + 0.05 * r() : -0.03, to: 0.85 + 0.15 * r(), width: 0.07, arch: 0.026, lift: 0.014 + 0.01 * (i % 3), flick: 0.012, shade: 0.98, wave: 0.03, phase: 1.2 + r(), drift: (r() - 0.5) * 0.06, color: 0.07 * r(), tint: -flip, rings: 17, across: 3, root: 0.3, sink: 0.01, grow: [-0.17, 0.34], ...o(i) });
+    };
+    put(6, () => ({}));
+    put(4, (i) => ({ width: 0.026 + 0.014 * r(), arch: 0.014, lift: 0.042 + 0.006 * (i % 2), shade: 1.04, wave: 0.05, color: 0.14 * r(), across: 2 }));
   }
   const center = chains.push({ guides: [Z, Z + 2, Z + 4, Z + 6], weights: [0.25, 0.25, 0.25, 0.25] }) - 1;
 
