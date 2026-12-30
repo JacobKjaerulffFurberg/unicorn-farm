@@ -337,7 +337,7 @@ function brushTeeth(id: string): void {
     h.mouth.spoil(Math.max(0.6, teethOf(id)));
     h.mouth.grin = 1;
     h.mouth.onBit = (at) => {
-      bits.burst('crumb', at, 3, 0.5, { colors: ['#4fa53a', '#d43f78', '#ffc01f'], size: 0.035, life: 0.7, up: 0.5, gravity: 3 });
+      bits.burst('crumb', at, 3, 0.5, { colors: ['#58b947', '#ff5d8f', '#ffc928', '#3fb4f7'], size: 0.035, life: 0.7, up: 0.5, gravity: 3 });
       sound.sprinkle();
       tick();
     };
@@ -408,7 +408,7 @@ function teethStep(dt: number): void {
   t.rubbed += rub;
   t.paste = Math.max(0, 1 - t.rubbed / 1.6);
   mouth.brush(hit.local, rub);
-  for (let n = rub * 75; n > Math.random(); n--) mouth.lather(hit.local, hit.normal);
+  for (let n = rub * 130; n > Math.random(); n--) mouth.lather(hit.local, hit.normal);
   sound.brush(1.4);
   tick(false, 60);
   const left = mouth.dirt;
@@ -1464,7 +1464,7 @@ function aim(dt: number): void {
     dist = 7.4 * wide;
   } else if (teething) {
     teething.horse.point('head', [0, 1.62, 1.15], want);
-    dist = (teething.done > 1.1 ? 2.3 : 1.75) * wide;
+    dist = (teething.done > 1.1 ? 2.1 : 1.55) * wide;
     pitch = 0.02;
   } else if (grooming) {
     // Above the tray, close enough to see every strand.

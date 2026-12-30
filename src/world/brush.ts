@@ -99,22 +99,34 @@ export class Toothbrush {
       return o;
     };
     // The head is at the origin, bristles towards the teeth (-z), the handle hangs down.
-    const blue = new THREE.MeshPhysicalMaterial({ color: '#37b6e6', roughness: 0.25, clearcoat: 0.8 }), white = new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.3, clearcoat: 0.6 });
-    add(new THREE.CapsuleGeometry(0.021, 0.055, 6, 18).scale(1, 1, 0.42), blue, 0, 0, 0.03);
-    const neck = new THREE.CatmullRomCurve3([[0, -0.03, 0.03], [0, -0.09, 0.034], [0, -0.17, 0.05], [0, -0.27, 0.062], [0, -0.4, 0.06]].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
-    add(new THREE.TubeGeometry(neck, 24, 0.0125, 12), blue, 0, 0, 0);
-    add(new THREE.CapsuleGeometry(0.021, 0.13, 6, 18), white, 0, -0.32, 0.061);
-    add(new THREE.CapsuleGeometry(0.0222, 0.02, 6, 18), blue, 0, -0.27, 0.061);
-    const colors = ['#ffffff', '#ff8fb4', '#ffffff', '#8fe0c0'].map((c) => new THREE.Color(c));
-    const hair = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.0034, 0.004, 0.026, 6).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 0.6 }), 60);
+    const soft = (color: string): THREE.MeshPhysicalMaterial => new THREE.MeshPhysicalMaterial({ color, roughness: 0.28, clearcoat: 0.9, clearcoatRoughness: 0.12 });
+    const blue = soft('#3fbdf0'), white = soft('#ffffff'), pink = soft('#ff86b3');
+    add(new THREE.CapsuleGeometry(0.0245, 0.052, 8, 22).scale(1, 1, 0.42), blue, 0, 0, 0.031);
+    const curve = (...p: [number, number, number][]): THREE.CatmullRomCurve3 => new THREE.CatmullRomCurve3(p.map((q) => new THREE.Vector3(...q)));
+    add(new THREE.TubeGeometry(curve([0, -0.03, 0.031], [0, -0.09, 0.034], [0, -0.17, 0.05], [0, -0.26, 0.061]), 20, 0.0125, 12), blue, 0, 0, 0);
+    // A chubby grip with soft rings to hold on to, and a heart.
+    add(new THREE.CapsuleGeometry(0.0245, 0.15, 8, 20), white, 0, -0.33, 0.061);
+    add(new THREE.CapsuleGeometry(0.0262, 0.018, 8, 20), blue, 0, -0.258, 0.061);
+    for (const y of [-0.375, -0.392, -0.409]) add(new THREE.TorusGeometry(0.0243, 0.0045, 8, 22).rotateX(Math.PI / 2), pink, 0, y, 0.061);
+    const heart = new THREE.Shape();
+    heart.moveTo(0, -0.012);
+    heart.bezierCurveTo(-0.022, 0.004, -0.01, 0.018, 0, 0.007);
+    heart.bezierCurveTo(0.01, 0.018, 0.022, 0.004, 0, -0.012);
+    add(new THREE.ExtrudeGeometry(heart, { depth: 0.002, bevelEnabled: true, bevelSize: 0.002, bevelThickness: 0.002, bevelSegments: 2, curveSegments: 8 }), pink, 0, -0.32, 0.0845);
+    // Thick tufts, longer at both ends: a wave.
+    const colors = ['#ff9cc0', '#ffffff', '#8fe6cb', '#ffffff', '#ff9cc0'].map((c) => new THREE.Color(c));
+    const ROWS = 10, hair = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.0044, 0.02, 3, 8).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 0.55 }), ROWS * 5);
     const m = new THREE.Matrix4();
-    for (let i = 0; i < 60; i++) {
-      const row = Math.floor(i / 5), x = (i % 5) - 2;
-      hair.setMatrixAt(i, m.makeTranslation(x * 0.0072 * (row === 0 || row === 11 ? 0.7 : 1), (row - 5.5) * 0.0072, 0.01));
-      hair.setColorAt(i, colors[Math.floor(row / 3) % 4]!);
+    for (let i = 0; i < ROWS * 5; i++) {
+      const row = Math.floor(i / 5), x = (i % 5) - 2, end = Math.abs(row - (ROWS - 1) / 2) / ((ROWS - 1) / 2);
+      hair.setMatrixAt(i, m.makeTranslation(x * 0.0084 * (end === 1 ? 0.72 : 1), (row - (ROWS - 1) / 2) * 0.0086, 0.013 - 0.004 * end ** 2));
+      hair.setColorAt(i, colors[Math.floor(row / 2)]!);
     }
     this.group.add(hair);
-    this.paste = add(new THREE.CapsuleGeometry(0.0085, 0.045, 6, 12), new THREE.MeshPhysicalMaterial({ color: '#e8fbff', roughness: 0.2, clearcoat: 1, emissive: '#7fd8f0', emissiveIntensity: 0.15 }), 0, 0, -0.004);
+    // Striped toothpaste, squeezed on in a wave.
+    const line = (x: number): THREE.TubeGeometry => new THREE.TubeGeometry(curve(...Array.from({ length: 9 }, (_, i): [number, number, number] => [x + 0.004 * Math.sin(i * 1.6), (i - 4) * 0.0076, -0.004 - 0.003 * Math.sin((i / 8) * Math.PI)])), 24, 0.0062 + (x ? 0 : 0.002), 8);
+    this.paste = add(line(0), new THREE.MeshPhysicalMaterial({ color: '#f4fdff', roughness: 0.22, clearcoat: 1, emissive: '#bfeeff', emissiveIntensity: 0.15 }), 0, 0, 0);
+    this.paste.add(new THREE.Mesh(line(-0.0065), pink), new THREE.Mesh(line(0.0065), blue));
     this.group.visible = false;
     scene.add(this.group);
   }
