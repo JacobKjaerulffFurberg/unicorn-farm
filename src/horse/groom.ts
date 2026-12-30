@@ -83,6 +83,8 @@ const mix = THREE.MathUtils.lerp, step = THREE.MathUtils.smoothstep;
 const MANE = 6, FRINGE = 4, TAIL = 8;
 /** Added after them: the crown, between the ears and down behind them, three on each side. */
 const CROWN = 3;
+/** And the temples: the forelock swept back in front of and under each ear, until it meets the crown. */
+const TEMPLE = 2;
 
 function guides(r: () => number, winged: boolean, horned: boolean): Guide[] {
   const list: Guide[] = [];
@@ -151,6 +153,15 @@ function guides(r: () => number, winged: boolean, horned: boolean): Guide[] {
   for (const side of [1, -1]) crown.forEach((path, i) => {
     const at = list.length, n = path.length - 1;
     add({ path: path.map(([x, y, z], k) => lay(V(side * x!, y!, z!), 0.03 + 0.016 * Math.sin(Math.min(1, (k / n) * 2 + 0.2) * Math.PI))), prev: i ? at - 1 : -1, next: i < CROWN - 1 ? at + 1 : -1, partner: side > 0 ? at + CROWN : at - CROWN, bone: 'head', out: V(side, 0.4, -0.4).normalize(), hang: 0.35, stiff: 1.1, lift: 0.05 });
+  });
+  // ---- the temples
+  const temple = [
+    [[0.02, 2.08, 0.64], [0.09, 2.11, 0.73], [0.2, 2.03, 0.77], [0.29, 1.88, 0.73], [0.32, 1.71, 0.69], [0.31, 1.53, 0.68], [0.28, 1.38, 0.69]],
+    [[0.02, 2.08, 0.62], [0.1, 2.1, 0.71], [0.22, 1.98, 0.7], [0.29, 1.83, 0.62], [0.31, 1.66, 0.59], [0.3, 1.48, 0.59], [0.27, 1.32, 0.6]],
+  ];
+  for (const side of [1, -1]) temple.forEach((path, i) => {
+    const at = list.length;
+    add({ path: path.map(([x, y, z], k) => (k ? lay(V(side * x!, y!, z!), 0.026) : V(side * x!, y!, z!))), prev: i ? at - 1 : -1, next: i < TEMPLE - 1 ? at + 1 : -1, partner: -1, bone: 'head', out: V(side, 0.4, 0.2).normalize(), hang: 0, stiff: 1.6, lift: 0.04 });
   });
   return list;
 }
@@ -280,6 +291,10 @@ export function groom(seed: number, winged: boolean, horned: boolean): Groom {
     put(1, { width: 0.055, lift: 0.012 });
     put(0.25, { width: 0.02, lift: 0.024, arch: 0.01, to: 0.95, across: 2, shade: 1.06 });
     put(0.9, { width: 0.02, lift: 0.028, arch: 0.01, to: 0.92, across: 2, shade: 1.06, drift: 0.04 });
+    // Fuller: a second layer over the first.
+    put(0.2, { width: 0.045, lift: 0.018, to: 0.94, color: half ? 0.08 : 0.56 });
+    put(0.55, { width: 0.045, lift: 0.014, to: 0.88, shade: 0.97 });
+    put(0.85, { width: 0.045, lift: 0.02, to: 0.97 });
     put(0.6, { width: 0.008, lift: 0.028, arch: 0.003, across: 2, wave: 0.04, flick: 0.03, shade: 1.06 });
   }
   // ---- the tail: a ring of locks round a closed middle
@@ -314,6 +329,20 @@ export function groom(seed: number, winged: boolean, horned: boolean): Groom {
     };
     put(6, () => ({}));
     put(4, (i) => ({ width: 0.026 + 0.014 * r(), arch: 0.014, lift: 0.042 + 0.006 * (i % 2), shade: 1.04, wave: 0.05, color: 0.14 * r(), across: 2 }));
+  }
+  // ---- the temples
+  for (const side of [0, 1]) {
+    const first = Z + TAIL + 2 * CROWN + side * TEMPLE, flip = side ? -1 : 1;
+    // From the colour of the forelock on that side to the colour of the crown.
+    const hue = (u: number): number => (side ? mix(0.72, 1, u) : mix(0.2, 0.03, u));
+    const put = (n: number, o: (i: number) => Partial<Style>): void => {
+      for (let i = 0; i < n; i++) {
+        const u = (i + 0.5 + (r() - 0.5) * 0.4) / n;
+        lock(chain(first, TEMPLE, mix(-0.45, 1.6, u)), { to: 0.84 + 0.16 * r(), width: 0.062, arch: 0.022, lift: 0.006 + 0.008 * (i % 2), flick: 0.012, shade: 0.97, wave: 0.025, phase: 1 + r(), drift: (r() - 0.5) * 0.05, color: hue(u), tint: -flip * 0.8, rings: 15, across: 3, root: 0.5, sink: 0.012, ...o(i) });
+      }
+    };
+    put(5, () => ({}));
+    put(3, (i) => ({ width: 0.024 + 0.012 * r(), arch: 0.012, lift: 0.026 + 0.005 * (i % 2), shade: 1.04, wave: 0.04, across: 2 }));
   }
   const center = chains.push({ guides: [Z, Z + 2, Z + 4, Z + 6], weights: [0.25, 0.25, 0.25, 0.25] }) - 1;
 
