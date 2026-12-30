@@ -1,6 +1,6 @@
 /** The kitchen table seen from above: a slice on a board, and your finger. */
 import * as THREE from 'three';
-import { Bread, makeTopping, TOP, type ToppingId } from './bread';
+import { HANDFUL, Bread, makeTopping, TOP, type ToppingId } from './bread';
 import { D, W, inside } from './sim';
 import { spreadById, type SpreadId } from './spreads';
 
@@ -208,7 +208,7 @@ export class Kitchen {
   }
   private sprinkle(p: THREE.Vector2): void {
     if (this.tool.kind !== 'topping' || inside(p.x, p.y, -0.08) <= 0) return;
-    const gap = { cucumber: 0.27, radish: 0.2, cress: 0.17, flower: 0.21, stars: 0.24 }[this.tool.id];
+    const gap = { cucumber: 0.27, radish: 0.2, cress: 0.24, flower: 0.21, stars: 0.24 }[this.tool.id];
     if (p.distanceTo(this.lastTop) < gap) return;
     this.lastTop.copy(p);
     this.letGo(this.tool.id, p, 0.62);
@@ -227,9 +227,9 @@ export class Kitchen {
       let mesh: THREE.Object3D;
       if (what.kind === 'topping') {
         mesh = new THREE.Group();
-        for (let i = 0; i < (what.id === 'stars' ? 6 : 1); i++) {
+        for (let i = 0; i < (HANDFUL[what.id] ?? 1); i++) {
           const t = makeTopping(what.id);
-          if (what.id === 'stars') t.position.set(Math.cos(i * 1.05) * 0.1, 0, Math.sin(i * 1.05) * 0.1);
+          if (HANDFUL[what.id]) t.position.set(Math.cos(i * 1.05) * 0.1, 0, Math.sin(i * 1.05) * 0.1);
           mesh.add(t);
         }
       } else {

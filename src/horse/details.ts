@@ -1,49 +1,78 @@
 /** The parts that give a horse its face and its magic: eyes, smile, horn and wings. */
 import * as THREE from 'three';
-import { normalAt, onSurface, sdf } from './body';
+import { normalAt, onSurface, sdf, type V3 } from './body';
 import type { Breed } from './breeds';
 import { coatMaterial } from './materials';
 
 const SKULL: [number, number, number] = [0, 1.77, 0.74];
-const EYE_W = 0.082, EYE_H = 0.118;
+const EYE_W = 0.09, EYE_H = 0.124;
 
+/** The whole eye in one picture: white, iris, pupil, the shade under the lid, and the light in it. */
 function eyeTexture([dark, light]: [string, string]): THREE.Texture {
   const c = document.createElement('canvas');
-  c.width = c.height = 256;
+  c.width = c.height = 512;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#1d1024';
-  g.fillRect(0, 0, 256, 256);
-  // Iris: deep at the top, lit from below, with fine rays.
-  const iris = g.createLinearGradient(0, 30, 0, 236);
-  iris.addColorStop(0, '#1d1024');
-  iris.addColorStop(0.35, dark);
-  iris.addColorStop(1, light);
-  g.fillStyle = iris;
-  g.beginPath();
-  g.ellipse(128, 134, 104, 108, 0, 0, 7);
-  g.fill();
-  g.globalAlpha = 0.25;
-  g.strokeStyle = '#ffffff';
-  for (let i = 0; i < 40; i++) {
-    const a = 0.25 + (i / 39) * 2.65;
-    g.lineWidth = 1 + (i % 3);
+  const oval = (x: number, y: number, rx: number, ry: number, fill: string | CanvasGradient, turn = 0): void => {
+    g.fillStyle = fill;
     g.beginPath();
-    g.moveTo(128 + Math.cos(a) * 52, 128 + Math.sin(a) * 60);
-    g.lineTo(128 + Math.cos(a) * 92, 134 + Math.sin(a) * 98);
-    g.stroke();
-  }
-  g.globalAlpha = 1;
-  const pupil = g.createRadialGradient(128, 122, 20, 128, 122, 66);
-  pupil.addColorStop(0.6, '#150b1c');
-  pupil.addColorStop(1, 'rgba(21,11,28,0)');
-  g.fillStyle = pupil;
+    g.ellipse(x, y, rx, ry, turn, 0, 7);
+    g.fill();
+  };
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, 512, 512);
+  const ink = '#1c0f26', cx = 256, cy = 272, rx = 226, ry = 232;
+  // A dark edge, then colour that glows from below, like light falling through glass.
+  oval(cx, cy, rx, ry, ink);
+  const deep = new THREE.Color(dark), glow = new THREE.Color(light);
+  const mix = (t: number, k = 1): string => `#${deep.clone().lerp(glow, t).multiplyScalar(k).getHexString()}`;
+  const iris = g.createLinearGradient(0, cy - ry, 0, cy + ry);
+  iris.addColorStop(0, mix(0, 0.45));
+  iris.addColorStop(0.42, mix(0.12));
+  iris.addColorStop(0.75, mix(0.75));
+  iris.addColorStop(1, mix(1));
+  oval(cx, cy, rx - 15, ry - 15, iris);
+  const pool = g.createRadialGradient(cx, cy + 118, 8, cx, cy + 118, 128);
+  pool.addColorStop(0, `#${glow.clone().lerp(new THREE.Color('#ffffff'), 0.55).getHexString()}`);
+  pool.addColorStop(1, `#${glow.getHexString()}00`);
+  g.save();
   g.beginPath();
-  g.ellipse(128, 122, 58, 66, 0, 0, 7);
-  g.fill();
+  g.ellipse(cx, cy, rx - 15, ry - 15, 0, 0, 7);
+  g.clip();
+  oval(cx, cy + 118, 170, 110, pool);
+  g.restore();
+  oval(cx, cy - 8, 108, 122, ink);
+  // The lid's shade over the top.
+  const shade = g.createLinearGradient(0, 0, 0, 190);
+  shade.addColorStop(0, '#1c0f26e6');
+  shade.addColorStop(0.45, '#2a16407a');
+  shade.addColorStop(1, '#2a164000');
+  g.fillStyle = shade;
+  g.fillRect(0, 0, 512, 190);
+  // The same light in both eyes: a window, its echo, and a sparkle.
+  oval(338, 158, 58, 66, '#ffffff', 0.35);
+  oval(170, 372, 28, 32, '#ffffffd9', 0.35);
+  oval(236, 122, 17, 19, '#ffffffe6');
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return t;
+}
+
+/** A line as if drawn with a soft brush: `r` gives its thickness along the way, 0–1. */
+function stroke(points: V3[], r: (s: number) => number): THREE.TubeGeometry {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
+  const N = 26, R = 8;
+  const g = new THREE.TubeGeometry(curve, N, 1, R);
+  const p = g.getAttribute('position'), c = new THREE.Vector3(), v = new THREE.Vector3();
+  for (let i = 0; i <= N; i++) {
+    curve.getPointAt(i / N, c);
+    for (let j = 0; j <= R; j++) {
+      const k = i * (R + 1) + j;
+      v.fromBufferAttribute(p, k).sub(c).multiplyScalar(r(i / N)).add(c);
+      p.setXYZ(k, v.x, v.y, v.z);
+    }
+  }
+  return g;
 }
 
 function arc(from: number, to: number, w: number, h: number, r: number, lift = 0): THREE.TubeGeometry {
@@ -57,16 +86,17 @@ function arc(from: number, to: number, w: number, h: number, r: number, lift = 0
 export interface Face {
   open: THREE.Object3D[];
   happy: THREE.Object3D[];
+  /** Closed: blinking, or asleep. */
+  shut: THREE.Object3D[];
 }
 
 /** Everything on the head, in resting-pose coordinates (the caller moves it into the head bone). */
 export function buildFace(breed: Breed, into: THREE.Group): Face {
-  const face: Face = { open: [], happy: [] };
+  const face: Face = { open: [], happy: [], shut: [] };
   const n = new THREE.Vector3();
   const eyeMap = eyeTexture(breed.eye);
-  const eyeMat = new THREE.MeshStandardMaterial({ map: eyeMap, emissiveMap: eyeMap, emissive: '#ffffff', emissiveIntensity: 0.4, roughness: 0.12, envMapIntensity: 0.7 });
+  const eyeMat = new THREE.MeshStandardMaterial({ map: eyeMap, emissiveMap: eyeMap, emissive: '#ffffff', emissiveIntensity: 0.5, roughness: 0.16, envMapIntensity: 0.45 });
   const dark = new THREE.MeshStandardMaterial({ color: '#2a1526', roughness: 0.6 });
-  const shine = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false });
   const ball = new THREE.SphereGeometry(1, 28, 20);
   {
     const p = ball.getAttribute('position'), uv = ball.getAttribute('uv') as THREE.BufferAttribute;
@@ -87,35 +117,27 @@ export function buildFace(breed: Breed, into: THREE.Group): Face {
     const globe = new THREE.Mesh(ball, eyeMat);
     globe.scale.set(EYE_W, EYE_H, 0.042);
     open.add(globe);
-    // Sparkles sit at the same side in both eyes, as real light would.
-    const glint = (x: number, y: number, r: number): void => {
-      const g = new THREE.Mesh(ball, shine);
-      const z = 0.042 * Math.sqrt(Math.max(0, 1 - (x / EYE_W) ** 2 - (y / EYE_H) ** 2));
-      g.position.set(x, y, z);
-      g.scale.set(r, r * 1.2, 0.005);
-      open.add(g);
-    };
-    glint(0.026, 0.05, 0.023);
-    glint(-0.03, -0.045, 0.011);
-    glint(-0.012, 0.072, 0.008);
-    open.add(new THREE.Mesh(arc(0.15, Math.PI - 0.15, EYE_W * 1.03, EYE_H * 1.03, 0.0095), dark));
-    // Lashes at the outer corner. The eye's own x axis points forwards on one side, backwards on the other.
-    const back = side > 0 ? 1 : -1;
-    for (let i = 0; i < 3; i++) {
-      const a = 0.35 + i * 0.36;
-      const lash = new THREE.Mesh(new THREE.ConeGeometry(0.0085, 0.062 - i * 0.008, 6), dark);
-      const cx = Math.cos(a) * back, sy = Math.sin(a);
-      lash.position.set(cx * (EYE_W + 0.018), sy * (EYE_H + 0.014), 0.004);
-      lash.rotation.z = -back * (Math.PI / 2 - a) * 0.95;
-      open.add(lash);
-    }
+    // One soft line along the upper lid, thickening outwards into a flick, and two lashes.
+    // The eye's own x axis points backwards on one side, forwards on the other.
+    const back = side;
+    const rim = (a: number, k = 1.02): V3 => [Math.cos(a) * EYE_W * k * back, Math.sin(a) * EYE_H * k, 0.016 - 0.034 * Math.cos(a) ** 2 * k];
+    open.add(new THREE.Mesh(stroke([rim(2.95), rim(2.5), rim(2), rim(1.5), rim(1), rim(0.55), rim(0.3, 1.1), [EYE_W * 1.4 * back, EYE_H * 0.52, -0.018]], (s) => (s < 0.72 ? 0.0015 + 0.0135 * (s / 0.72) ** 1.3 : 0.0155 * (1 - ((s - 0.72) / 0.28) ** 1.4) + 0.0008)), dark));
+    for (const [a, long] of [[0.72, 1.36], [1.05, 1.27]] as const) open.add(new THREE.Mesh(stroke([rim(a), rim(a - 0.03, 1 + (long - 1) * 0.6), rim(a - 0.12, long)], (s) => 0.0095 * (1 - s) + 0.0008), dark));
     const happy = new THREE.Group();
     happy.add(new THREE.Mesh(arc(0.12, Math.PI - 0.12, EYE_W * 1.02, EYE_H * 0.72, 0.0145, -0.05), dark));
     happy.position.z = 0.02;
     happy.visible = false;
-    eye.add(open, happy);
+    // Shut: the same curve the other way up, lashes resting on the cheek.
+    const shut = new THREE.Group();
+    const low = (a: number, k = 1): V3 => [Math.cos(a) * EYE_W * k * back, -Math.sin(a) * EYE_H * 0.42 * k - 0.02, 0.016 - 0.034 * Math.cos(a) ** 2 * k];
+    shut.add(new THREE.Mesh(stroke([low(3.02), low(2.4), low(1.6), low(0.9), low(0.3), [EYE_W * 1.2 * back, -0.012, -0.024]], (s) => 0.004 + 0.0085 * Math.sin(Math.min(1, s * 1.15) * Math.PI) ** 0.7), dark));
+    for (const a of [0.55, 1.0]) shut.add(new THREE.Mesh(stroke([low(a), low(a - 0.06, 1.18), low(a - 0.17, 1.36)], (s) => 0.0075 * (1 - s) + 0.001), dark));
+    shut.position.z = 0.012;
+    shut.visible = false;
+    eye.add(open, happy, shut);
     face.open.push(open);
     face.happy.push(happy);
+    face.shut.push(shut);
     into.add(eye);
 
     const nostril = onSurface([0, 1.6, 1.12], [0.5 * side, 0.22, 1]);

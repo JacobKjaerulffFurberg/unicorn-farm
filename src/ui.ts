@@ -37,6 +37,9 @@ const TOPPINGS: { id: ToppingId; name: string; art: string }[] = [
   { id: 'stars', name: 'Stars', art: '<g stroke-linejoin="round" stroke-width="2"><path fill="#ff7fa8" stroke="#ff7fa8" d="M11 4l1.700 3.600 4 .5-3 2.700.8 4L11 12.900l-3.500 1.900.8-4-3-2.700 4-.5z"/><path fill="#ffc83a" stroke="#ffc83a" d="M22 11l1.500 3.200 3.500.4-2.600 2.400.7 3.500L22 18.800l-3.100 1.700.7-3.500-2.600-2.400 3.500-.4z"/><path fill="#6fbcf2" stroke="#6fbcf2" d="M11.500 19l1.300 2.700 3 .4-2.200 2 .6 3-2.700-1.500L8.800 27l.6-3-2.200-2 3-.4z"/></g>' },
 ];
 
+const art32 = (list: { id: string; art: string }[], id: string): string => svg(list.find((x) => x.id === id)!.art, 32);
+const DREAM_ART: [string, string][] = [['bread', ICON.bread], ['rainbow', ICON.rainbow], ['star', art32(LOOKS, 'star')], ['cucumber', art32(TOPPINGS, 'cucumber')], ['bow', art32(LOOKS, 'bow')], ['daisy', art32(LOOKS, 'daisy')]];
+
 export interface UiEvents {
   select(id: string | null): void;
   makeBread(id: string): void;
@@ -49,7 +52,6 @@ export interface UiEvents {
   /** Dragging a flower or bow out of the tray. */
   lookCarry(x: number, y: number): void;
   lookDrop(): void;
-  turn(): void;
   befriend(): void;
   spoon(id: SpreadId): void;
   /** Dragging something out of the tray, and letting go of it (screen position in px). */
@@ -117,10 +119,13 @@ export class Ui {
           ${LOOKS.map((t) => `<button data-look="${t.id}" class="tool"><i>${svg(t.art, 32)}</i><span>${t.name}</span></button>`).join('')}
         </div>
         <div class="row">
-          <button class="quiet" data-do="turn">${ICON.redo}Turn</button>
           <button class="main" data-do="leave">Done</button>
         </div>
       </section>
+      <section class="dreams" hidden>
+        <div class="tray" role="group" aria-label="Dreams to catch">${DREAM_ART.map(([id, art]) => `<i data-dream="${id}">${art}</i>`).join('')}</div>
+      </section>
+      <div class="cue" hidden>${svg('<g class="arrows" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 14H6m7-8l-8 8 8 8"/><path d="M58 14h16m-7-8l8 8-8 8"/></g><circle class="ring" cx="40" cy="27" r="11" fill="none" stroke="#fff" stroke-width="4"/><path class="hand" fill="#fff" stroke="#4a2a1b" stroke-width="3.500" stroke-linejoin="round" d="M35 29a5 5 0 0110 0v15l13 3c5 1 7 4 6 9l-2 11c-1 5-4 7-9 7H41c-4 0-6-1-8-4L22 56c-3-4 2-9 6-6l7 5z"/>', 80)}</div>
       <dialog class="settings">
         <button class="round" data-do="closeSettings" aria-label="Close">${ICON.close}</button>
         <h2>Unicorn Farm</h2>
@@ -258,6 +263,38 @@ export class Ui {
     this.root.classList.toggle('washing', open);
     this.q('.wash').hidden = !open;
     this.q('.farm').hidden = open;
+  }
+  sleeping(open: boolean): void {
+    this.root.classList.toggle('washing', open);
+    this.q('.dreams').hidden = !open;
+    this.q('.farm').hidden = open;
+    for (const d of this.root.querySelectorAll('[data-dream]')) d.classList.remove('on');
+  }
+  /** A caught dream flies from its bubble to its own place in the row. */
+  dream(id: string, x: number, y: number): void {
+    const slot = this.q(`[data-dream="${id}"]`), r = slot.getBoundingClientRect();
+    const fly = document.createElement('i');
+    fly.className = 'fly';
+    fly.innerHTML = slot.innerHTML;
+    this.root.append(fly);
+    const to = `translate(${r.x + r.width / 2}px, ${r.y + r.height / 2}px) translate(-50%, -50%)`;
+    const done = (): void => {
+      fly.remove();
+      slot.classList.add('on');
+    };
+    fly.animate([
+      { transform: `translate(${x}px, ${y}px) translate(-50%, -50%) scale(1.5)` },
+      { transform: `translate(${x}px, ${y - 26}px) translate(-50%, -50%) scale(2.1)`, offset: 0.3, easing: 'ease-in' },
+      { transform: to },
+    ], { duration: 720 }).finished.then(done, done);
+  }
+  /** Shows what to do with a hand instead of words. */
+  cue(kind: 'tap' | 'swipe' | null, x = 0, y = 0): void {
+    const c = this.q('.cue');
+    c.hidden = !kind;
+    if (!kind) return;
+    c.classList.toggle('swipe', kind === 'swipe');
+    c.style.transform = `translate(${x}px, ${y}px)`;
   }
   grooming(open: boolean): void {
     this.root.classList.toggle('washing', open);

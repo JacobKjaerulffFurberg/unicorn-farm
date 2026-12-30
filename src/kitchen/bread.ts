@@ -1,5 +1,6 @@
 /** The slice itself: rye bread, the paste on it, the toppings, and bite marks once a horse gets it. */
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { D, inside, SpreadSim, W, type RGB } from './sim';
 import { spreadById, type SpreadId } from './spreads';
 import { Body, Topple } from './topple';
@@ -9,7 +10,9 @@ export type ToppingId = 'cucumber' | 'radish' | 'cress' | 'flower' | 'stars';
 
 const MAX_BITES = 10;
 /** Radius and half the thickness each topping has when it falls. */
-const SIZE: Record<ToppingId, [number, number]> = { cucumber: [0.17, 0.012], radish: [0.115, 0.012], cress: [0.075, 0.006], flower: [0.085, 0.007], stars: [0.046, 0.009] };
+const SIZE: Record<ToppingId, [number, number]> = { cucumber: [0.17, 0.012], radish: [0.115, 0.012], cress: [0.05, 0.007], flower: [0.085, 0.007], stars: [0.046, 0.009] };
+/** These come by the pinch. */
+export const HANDFUL: Partial<Record<ToppingId, number>> = { stars: 6, cress: 8 };
 const rand = (a: number, b: number): number => a + Math.random() * (b - a);
 
 function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -27,50 +30,105 @@ function texture(c: HTMLCanvasElement, srgb = true): THREE.CanvasTexture {
 }
 
 let ryeMaps: { map: THREE.Texture; bump: THREE.Texture } | null = null;
-/** Dark crumb, air holes, cracked rye, sunflower and flax seeds. */
+/**
+ * A cut slice of rugbrød: dark, moist crumb with small torn holes, and kernels the knife went
+ * straight through. They lie level with the crumb, pale inside a thin dark hull, half buried.
+ */
 function rye(): { map: THREE.Texture; bump: THREE.Texture } {
   if (ryeMaps) return ryeMaps;
   const S = 1024;
   const [c, g] = canvas(S, S), [b, k] = canvas(S, S);
-  g.fillStyle = '#6b4228';
+  g.fillStyle = '#50352a';
   g.fillRect(0, 0, S, S);
-  k.fillStyle = '#808080';
+  k.fillStyle = '#909090';
   k.fillRect(0, 0, S, S);
-  const blob = (ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, a: number, fill: string): void => {
-    ctx.fillStyle = fill;
-    ctx.beginPath();
-    ctx.ellipse(x, y, rx, ry, a, 0, 7);
-    ctx.fill();
+  /** Draw at (x, y), and again across the edge where the picture repeats. */
+  const tiled = (x: number, y: number, r: number, paint: (x: number, y: number) => void): void => {
+    for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) if (x + dx > -r && x + dx < S + r && y + dy > -r && y + dy < S + r) paint(x + dx, y + dy);
   };
-  for (let i = 0; i < 9000; i++) {
-    const x = rand(0, S), y = rand(0, S), r = rand(2, 9);
-    const dark = Math.random() < 0.55;
-    g.globalAlpha = k.globalAlpha = rand(0.08, 0.3);
-    blob(g, x, y, r, r * rand(0.5, 1), rand(0, 3), dark ? '#3d2212' : '#94623b');
-    blob(k, x, y, r, r * rand(0.5, 1), rand(0, 3), dark ? '#404040' : '#b0b0b0');
-  }
-  g.globalAlpha = k.globalAlpha = 1;
-  for (let i = 0; i < 420; i++) {
-    const x = rand(0, S), y = rand(0, S), r = rand(2, 7), a = rand(0, 3);
-    blob(g, x, y, r * 1.5, r, a, '#2c170c');
-    blob(k, x, y, r * 1.5, r, a, '#1c1c1c');
-  }
-  const seed = (n: number, l: number, w: number, colors: string[]): void => {
+  /** An uneven round shape, never a perfect oval. */
+  const lump = (rx: number, ry: number, turn: number, rough: number): Path2D => {
+    const path = new Path2D(), n = 14, r = Array.from({ length: n }, () => 1 + rand(-rough, rough));
+    const at = (i: number): [number, number] => {
+      const t = (i / n) * Math.PI * 2, q = r[i % n]!, x = Math.cos(t) * rx * q, y = Math.sin(t) * ry * q;
+      return [x * Math.cos(turn) - y * Math.sin(turn), x * Math.sin(turn) + y * Math.cos(turn)];
+    };
+    for (let i = 0; i <= n; i++) {
+      const [x, y] = at(i), [u, v] = at((i + 1) % n);
+      if (!i) path.moveTo((x + u) / 2, (y + v) / 2);
+      else path.quadraticCurveTo(x, y, (x + u) / 2, (y + v) / 2);
+    }
+    return path;
+  };
+  const put = (ctx: CanvasRenderingContext2D, path: Path2D, x: number, y: number, r: number, fill: string, line = '', width = 0): void =>
+    tiled(x, y, r, (tx, ty) => {
+      ctx.save();
+      ctx.translate(tx, ty);
+      ctx.fillStyle = fill;
+      if (fill) ctx.fill(path);
+      if (line) {
+        ctx.strokeStyle = line;
+        ctx.lineWidth = width;
+        ctx.stroke(path);
+      }
+      ctx.restore();
+    });
+  const crumb = (n: number, r0: number, r1: number, alpha: number): void => {
     for (let i = 0; i < n; i++) {
-      const x = rand(0, S), y = rand(0, S), a = rand(0, 7), s = rand(0.75, 1.15);
-      const col = colors[Math.floor(Math.random() * colors.length)]!;
-      blob(g, x + 2, y + 4, l * s + 3, w * s + 3, a, 'rgba(30,14,6,.55)');
-      blob(g, x, y, l * s, w * s, a, col);
-      g.globalAlpha = 0.45;
-      blob(g, x - 1, y - w * 0.3, l * s * 0.6, w * s * 0.35, a, '#fff3d4');
-      g.globalAlpha = 1;
-      blob(k, x, y, l * s, w * s, a, '#d8d8d8');
-      blob(k, x, y, l * s * 0.6, w * s * 0.5, a, '#ffffff');
+      const x = rand(0, S), y = rand(0, S), r = rand(r0, r1), dark = Math.random() < 0.5;
+      const path = lump(r, r * rand(0.5, 1), rand(0, 6), 0.3);
+      g.globalAlpha = k.globalAlpha = rand(alpha * 0.4, alpha);
+      put(g, path, x, y, r * 1.5, dark ? '#33201a' : ['#7a563f', '#6c4a39', '#866149'][i % 3]!);
+      put(k, path, x, y, r * 1.5, dark ? '#484848' : '#c4c4c4');
+    }
+    g.globalAlpha = k.globalAlpha = 1;
+  };
+  crumb(260, 30, 80, 0.13); // damper and drier patches
+  crumb(5200, 3, 11, 0.34);
+
+  const hole = (n: number, r0: number, r1: number): void => {
+    for (let i = 0; i < n; i++) {
+      const x = rand(0, S), y = rand(0, S), r = rand(r0, r1), path = lump(r, r * rand(0.45, 0.9), rand(0, 6), 0.35);
+      put(g, path, x, y, r * 1.6, '#24140f', '#3a241b', 2);
+      put(k, path, x, y, r * 1.6, '#181818', '#606060', 3);
     }
   };
-  seed(230, 17, 8, ['#b98753', '#a87445', '#c99c66']);
-  seed(80, 23, 11, ['#d9c39a', '#cbb487', '#e4d3b0']);
-  seed(170, 9, 5, ['#4a230f', '#7a3f1a']);
+  /** Cut kernels: hull, starchy inside, sometimes a crease; then crumb creeping in over the edge. */
+  const kernel = (n: number, l0: number, l1: number, w0: number, w1: number, inside: string[], hull: string, crease: boolean): void => {
+    for (let i = 0; i < n; i++) {
+      const x = rand(0, S), y = rand(0, S), l = rand(l0, l1), w = Math.min(l, rand(w0, w1)), turn = rand(0, 6.28);
+      const path = lump(l, w, turn, 0.09), core = lump(l * 0.62, w * 0.5, turn, 0.18), col = inside[i % inside.length]!;
+      put(g, path, x, y, l * 1.5, col, hull, rand(2, 3.4));
+      put(k, path, x, y, l * 1.5, '#9c9c9c', '#626262', 2.5);
+      g.globalAlpha = 0.22;
+      put(g, core, x, y, l, '#e9d8bb');
+      if (crease) {
+        g.globalAlpha = 0.55;
+        const line = new Path2D();
+        line.moveTo(-Math.cos(turn) * l * 0.6, -Math.sin(turn) * l * 0.6);
+        line.quadraticCurveTo(-Math.sin(turn) * 2, Math.cos(turn) * 2, Math.cos(turn) * l * 0.55, Math.sin(turn) * l * 0.55);
+        put(g, line, x, y, l, '', hull, 1.4);
+      }
+      // Bread on top of the seed's edge is what puts the seed in the bread.
+      for (let j = Math.floor(rand(5, 11)); j > 0; j--) {
+        const t = rand(0, 6.28), q = rand(0.82, 1.12), r = rand(2, w * 0.42);
+        const ex = Math.cos(t) * l * q, ey = Math.sin(t) * w * q, bit = lump(r * 1.3, r, rand(0, 6), 0.35);
+        g.globalAlpha = k.globalAlpha = rand(0.7, 1);
+        const px = (x + ex * Math.cos(turn) - ey * Math.sin(turn) + S) % S, py = (y + ex * Math.sin(turn) + ey * Math.cos(turn) + S) % S;
+        put(g, bit, px, py, r * 2, ['#50352a', '#462d23', '#5e4032'][j % 3]!);
+        put(k, bit, px, py, r * 2, '#a2a2a2');
+      }
+      g.globalAlpha = k.globalAlpha = 1;
+    }
+  };
+  hole(300, 2, 6);
+  hole(34, 7, 12);
+  kernel(230, 9, 17, 6, 10, ['#a98a68', '#b89a76', '#967553'], '#3c241a', true); // cracked rye
+  kernel(64, 15, 24, 7, 11, ['#a99a80', '#9c8d74', '#b0a186'], '#5a4a3c', false); // sunflower
+  kernel(9, 20, 26, 9, 12, ['#8b8a5c', '#7d7f50'], '#464a2c', false); // pumpkin
+  kernel(190, 5, 9, 2, 3.4, ['#6d3f26', '#5a301d', '#7d4d2e'], '#2a160f', false); // flax
+  crumb(1500, 2, 5, 0.42);
+  hole(150, 1.5, 3.5);
   ryeMaps = { map: texture(c), bump: texture(b, false) };
   return ryeMaps;
 }
@@ -99,7 +157,7 @@ function bitten<M extends THREE.Material>(m: M, u: Bites, extra?: { common: stri
         }`,
       )
       .replace('#include <map_fragment>', `#include <map_fragment>\n${extra?.map ?? ''}`)
-      .replace('#include <opaque_fragment>', `${solid ? 'if (!gl_FrontFacing) { float cr = fract(sin(dot(floor(vSlice.xz * 60.0) + floor(vSlice.y * 60.0), vec2(12.98, 78.23))) * 43758.5); outgoingLight = mix(vec3(0.17, 0.075, 0.03), vec3(0.33, 0.17, 0.075), cr * 0.6 + vSlice.y * 2.0); }' : ''}\n#include <opaque_fragment>`)
+      .replace('#include <opaque_fragment>', `${solid ? 'if (!gl_FrontFacing) { float cr = fract(sin(dot(floor(vSlice.xz * 60.0) + floor(vSlice.y * 60.0), vec2(12.98, 78.23))) * 43758.5); outgoingLight = mix(vec3(0.085, 0.04, 0.026), vec3(0.2, 0.11, 0.07), cr * 0.6 + vSlice.y * 2.0); }' : ''}\n#include <opaque_fragment>`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${extra?.normal ?? ''}`);
   };
   m.customProgramCacheKey = () => (extra ? 'paste' : solid ? 'crumb' : 'bitten');
@@ -137,8 +195,8 @@ export class Bread {
     g.rotateX(-Math.PI / 2);
     const p = g.getAttribute('position'), uv = g.getAttribute('uv') as THREE.BufferAttribute;
     for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / 1.7 + 0.5 + p.getY(i) * 0.8, p.getZ(i) / 1.7 + 0.5 + p.getY(i) * 0.5);
-    const crumb = bitten(new THREE.MeshStandardMaterial({ map, bumpMap: bump, bumpScale: 2.2, roughness: 0.86, envMapIntensity: 0.4, side: THREE.DoubleSide }), this.bites, undefined, true);
-    const crust = bitten(new THREE.MeshStandardMaterial({ map, bumpMap: bump, bumpScale: 2, color: '#a07a62', roughness: 0.7, envMapIntensity: 0.5, side: THREE.DoubleSide }), this.bites, undefined, true);
+    const crumb = bitten(new THREE.MeshStandardMaterial({ map, bumpMap: bump, bumpScale: 2.6, roughness: 0.8, envMapIntensity: 0.4, side: THREE.DoubleSide }), this.bites, undefined, true);
+    const crust = bitten(new THREE.MeshStandardMaterial({ map, bumpMap: bump, bumpScale: 2, color: '#94705c', roughness: 0.7, envMapIntensity: 0.5, side: THREE.DoubleSide }), this.bites, undefined, true);
     const slice = new THREE.Mesh(g, [crumb, crust]);
     slice.castShadow = slice.receiveShadow = true;
     this.group.add(slice);
@@ -209,17 +267,17 @@ export class Bread {
     sim.clean();
   }
 
-  /** Let one go above the bread (stars come by the handful). */
+  /** Let one go above the bread (stars and cress come by the handful). */
   drop(id: ToppingId, x: number, z: number, height = 0.62): void {
-    const n = id === 'stars' ? 6 : 1;
+    const n = HANDFUL[id] ?? 1, wide = id === 'cress' ? 0.13 : 0.1;
     this.batch++;
     for (let i = 0; i < n; i++) {
       const mesh = makeTopping(id, this.bites);
       const [r, h] = SIZE[id];
       const b = new Body(r, h);
-      b.p.set(x + (n > 1 ? rand(-0.1, 0.1) : 0), TOP + height + i * 0.05, z + (n > 1 ? rand(-0.1, 0.1) : 0));
+      b.p.set(x + (n > 1 ? rand(-wide, wide) : 0), TOP + height + i * 0.05, z + (n > 1 ? rand(-wide, wide) : 0));
       b.q.setFromEuler(new THREE.Euler(rand(-0.35, 0.35), rand(0, 6.28), rand(-0.35, 0.35)));
-      const lively = id === 'cress' ? 1.2 : id === 'stars' ? 9 : 3.4;
+      const lively = id === 'cress' ? 5 : id === 'stars' ? 9 : 3.4;
       b.w.set(rand(-lively, lively), rand(-3, 3), rand(-lively, lively));
       b.v.set(rand(-0.12, 0.12), -0.6, rand(-0.12, 0.12));
       this.physics.bodies.push(b);
@@ -313,6 +371,32 @@ function sliceTexture(kind: 'cucumber' | 'radish'): THREE.Texture {
   });
 }
 
+function sprig(kind: number): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const tint = (g: THREE.BufferGeometry, from: string, to: string, along: (x: number) => number): void => {
+    const p = g.getAttribute('position'), col = new Float32Array(p.count * 3), a = new THREE.Color(from), b = new THREE.Color(to), c = new THREE.Color();
+    for (let i = 0; i < p.count; i++) c.copy(a).lerp(b, THREE.MathUtils.clamp(along(p.getX(i)), 0, 1)).toArray(col, i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    parts.push(g);
+  };
+  const bend = [0.022, -0.018, 0.03, -0.028][kind]!, x0 = -0.075, x1 = 0.018;
+  const path = new THREE.CatmullRomCurve3([new THREE.Vector3(x0, 0, bend), new THREE.Vector3((x0 + x1) / 2, 0.004, -bend * 0.35), new THREE.Vector3(x1, 0.007, 0)]);
+  tint(new THREE.TubeGeometry(path, 10, 0.0042, 6), '#f0f6d8', '#a8d47c', (x) => (x - x0) / (x1 - x0));
+  const leaves = kind === 1 ? [0.75, -0.75] : [1.05, -1.05, 0];
+  leaves.forEach((turn, i) => {
+    // Round at the tip, narrow at the stem, cupped, with a crease down the middle.
+    const g = new THREE.SphereGeometry(1, 14, 8), p = g.getAttribute('position'), size = i === 2 ? 1.1 : 1;
+    for (let k = 0; k < p.count; k++) {
+      const t = p.getX(k) * 0.5 + 0.5, z = p.getZ(k) * (0.35 + 0.8 * t);
+      p.setXYZ(k, t * 0.05 * size, p.getY(k) * 0.0035 + 0.012 * z * z + 0.006 * t, z * 0.0185 * size);
+    }
+    g.computeVertexNormals();
+    g.rotateY(turn).translate(x1 - 0.002, 0.006, 0);
+    tint(g, '#8ccb52', ['#3f9130', '#4fa53a', '#5eb041'][i]!, (x) => (x - x1) / 0.035);
+  });
+  return mergeGeometries(parts);
+}
+
 export function makeTopping(id: ToppingId, bites: Bites = FREE): THREE.Object3D {
   const mat = (o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => bitten(new THREE.MeshStandardMaterial({ roughness: 0.4, envMapIntensity: 0.6, ...o }), bites);
   const g = new THREE.Group();
@@ -328,27 +412,10 @@ export function makeTopping(id: ToppingId, bites: Bites = FREE): THREE.Object3D 
     const rim = mat({ color: id === 'cucumber' ? '#357a34' : '#e03a78' });
     add(once(id, () => new THREE.CylinderGeometry(r, r * 0.985, 0.024, 36)), [rim, face, face]);
   } else if (id === 'cress') {
-    const leaf = once('leaf', () => new THREE.SphereGeometry(1, 10, 6).scale(0.024, 0.006, 0.036).translate(0, 0, 0.03));
-    const stem = once('stem', () => new THREE.CylinderGeometry(0.0045, 0.0055, 1, 5).translate(0, 0.5, 0));
-    const green = [mat({ color: '#4fa336', roughness: 0.55 }), mat({ color: '#79c24a', roughness: 0.55 })];
-    const pale = mat({ color: '#d9efb0' });
-    for (let i = 0; i < 9; i++) {
-      const s = new THREE.Group();
-      const len = rand(0.09, 0.17);
-      const st = new THREE.Mesh(stem, pale);
-      st.scale.y = len;
-      s.add(st);
-      for (let l = 0; l < 3; l++) {
-        const lf = new THREE.Mesh(leaf, green[(i + l) % 2]!);
-        lf.position.y = len;
-        lf.rotation.set(-0.35, (l / 3) * 6.28 + i, 0, 'YXZ');
-        lf.castShadow = true;
-        s.add(lf);
-      }
-      s.position.set(rand(-0.055, 0.055), -0.005, rand(-0.055, 0.055));
-      s.rotation.set(rand(-0.75, 0.75), 0, rand(-0.75, 0.75));
-      g.add(s);
-    }
+    // One sprig: a thin bent stem with a pair or a trio of round little leaves.
+    const kind = Math.floor(Math.random() * 4);
+    const m = mat({ vertexColors: true, roughness: 0.55, side: THREE.DoubleSide });
+    add(once(`sprig${kind}`, () => sprig(kind)), m).scale.setScalar(rand(0.85, 1.2));
   } else if (id === 'flower') {
     const petal = once('petal', () => {
       const p = new THREE.SphereGeometry(1, 14, 8);

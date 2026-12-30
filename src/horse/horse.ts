@@ -237,8 +237,15 @@ export class Horse {
     (this.mud.array as Float32Array).fill(0);
     this.mud.needsUpdate = true;
   }
+  /** The specks no hose can reach, on the side seen from here. */
+  scrubSide(from: THREE.Vector3): void {
+    const nor = this.body.geometry.getAttribute('normal');
+    const dir = this.body.worldToLocal(from.clone()).setY(0).normalize();
+    for (let i = 0; i < nor.count; i++) if (nor.getX(i) * dir.x + nor.getZ(i) * dir.z > 0.1) this.mud.setX(i, 0);
+    this.mud.needsUpdate = true;
+  }
   /** Water along a ray: rinses where it hits. The horse stands still, so its resting shape will do. */
-  rinse(ray: THREE.Ray, dt: number): { at: THREE.Vector3; normal: THREE.Vector3; mud: number } | null {
+  rinse(ray: THREE.Ray, dt: number): { at: THREE.Vector3; normal: THREE.Vector3; mud: number; from: THREE.Vector3 | null } | null {
     const inv = this.body.matrixWorld.clone().invert();
     const r = ray.clone().applyMatrix4(inv);
     const p = r.origin.clone();
@@ -252,7 +259,9 @@ export class Horse {
     if (!hit) return null;
     const pos = this.body.geometry.getAttribute('position');
     const q = new THREE.Vector3();
+    // Only mud you can see counts: there are always traces too thin to show.
     let gone = 0;
+    const from = new THREE.Vector3();
     for (let i = 0; i < pos.count; i++) {
       const was = this.mud.getX(i);
       if (was <= 0) continue;
@@ -262,13 +271,16 @@ export class Horse {
       const wash = Math.max(d < 1 ? 7 * (1 - d * d) : 0, run) * dt;
       if (wash <= 0) continue;
       const now = Math.max(0, was - wash);
-      gone += was - now;
+      if (was > 0.45 && d < 1) {
+        gone += was - now;
+        if (Math.random() * gone < was - now) from.copy(q);
+      }
       this.mud.setX(i, now);
     }
     this.mud.needsUpdate = true;
     this.wet = Math.min(1, this.wet + dt * 0.9);
     const n = normalAt(p.x, p.y, p.z, new THREE.Vector3()).transformDirection(this.body.matrixWorld);
-    return { at: p.applyMatrix4(this.body.matrixWorld), normal: n, mud: gone };
+    return { at: p.applyMatrix4(this.body.matrixWorld), normal: n, mud: gone, from: gone > 0 ? from.applyMatrix4(this.body.matrixWorld) : null };
   }
   /** Like a wet dog. */
   shake(done: () => void): void {
@@ -453,8 +465,9 @@ export class Horse {
     if (this.blink < 0) this.blink = 1.8 + Math.random() * 4;
     this.happy = Math.max(0, this.happy - dt);
     const joy = this.happy > 0;
-    const lid = this.blink < 0.13 ? 0.08 : Math.max(0.08, 1 - this.sleepy);
-    this.face.open.forEach((o) => { o.visible = !joy; o.scale.y = lid; });
+    const lid = this.blink < 0.13 ? 0 : 1 - this.sleepy, shut = !joy && lid < 0.22;
+    this.face.open.forEach((o) => { o.visible = !joy && !shut; o.scale.y = Math.max(0.2, lid); });
+    this.face.shut.forEach((o) => (o.visible = shut));
     this.face.happy.forEach((o) => (o.visible = joy));
 
     // ---- ease everything towards its target and set the bones
@@ -482,7 +495,7 @@ export class Horse {
       this.wings.pose(this.wingOpen, r2(this.rot, 'flap', flap, 18, dt));
     }
     this.root.updateMatrixWorld(true);
-    this.hair.update(dt, this.bones, this.breed.size);
+    this.hair.update(dt, this.bones, this.breed.size, !!this.wings && this.wings.group.visible && this.wingOpen < 0.35);
     if (this.onStep) for (let i = 0; i < 4; i++) {
       const at = this.hoofAt(i), up = at.y > 0.135 * this.breed.size;
       if (this.stepping[i] && !up && this.activity !== 'sleep' && this.polished(i)) this.onStep(i, at);

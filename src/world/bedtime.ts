@@ -128,12 +128,13 @@ function thing(id: DreamId): THREE.Object3D {
 
 export class Dream {
   readonly group = new THREE.Group();
-  readonly what: (typeof DREAMS)[number];
+  /** What's inside; null for a plain little bubble that's only there to pop. */
+  readonly what: (typeof DREAMS)[number] | null;
   age = 0;
   private readonly item: THREE.Object3D;
-  constructor(i: number, private readonly from: THREE.Vector3, private readonly drift: number) {
-    this.what = DREAMS[i % DREAMS.length]!;
-    this.item = thing(this.what.id);
+  constructor(what: (typeof DREAMS)[number] | null, private readonly from: THREE.Vector3, private readonly drift: number) {
+    this.what = what;
+    this.item = what ? thing(what.id) : new THREE.Group();
     const bubble = new THREE.Mesh(
       new THREE.SphereGeometry(0.24, 28, 20),
       new THREE.ShaderMaterial({
@@ -160,7 +161,7 @@ export class Dream {
     const t = this.age;
     const grow = Math.min(1, t * 1.6);
     this.group.position.copy(this.from).add(new THREE.Vector3(this.drift * (1 - Math.exp(-t * 0.6)) + 0.1 * Math.sin(t * 1.9 + this.drift * 3), 0.25 + t * 0.3, 0.25 * grow));
-    this.group.scale.setScalar(grow * (1 + 0.03 * Math.sin(t * 5)) * 1.12 * Math.min(1, Math.max(0, (7.4 - t) * 2)));
+    this.group.scale.setScalar(grow * (1 + 0.03 * Math.sin(t * 5)) * (this.what ? 1.25 : 0.5) * Math.min(1, Math.max(0, (7.4 - t) * 2)));
     if (camera) this.group.quaternion.copy(camera.quaternion);
     this.item.rotation.set(0.12 * Math.sin(t * 1.4), 0.5 * Math.sin(t * 1.1), 0.15 * Math.sin(t * 1.7));
     return t < 7.4;
