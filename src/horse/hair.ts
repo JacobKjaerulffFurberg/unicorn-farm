@@ -15,6 +15,9 @@ const SIDES = 10;
 interface Lock {
   bone: BoneName;
   rest: THREE.Vector3[];
+  /** Tail only: the middle of the tail, which a braid follows, and which strand this is. */
+  center?: THREE.Vector3[];
+  strand?: number;
   /** Which way is "away from the horse", per lock. */
   out: THREE.Vector3;
   width: number;
@@ -102,7 +105,11 @@ function layout(seed: number): Lock[] {
         -0.64 - 0.4 * Math.sin(Math.min(1, s * 1.5) * 1.57) - sz * spread * 0.7 - 0.2 * Math.sin(s * 5.2) * s - (s > 0.8 ? (s - 0.8) * 0.5 : 0),
       );
     });
-    locks.push({ bone: 'body', rest, out: new THREE.Vector3(sx, 0.2, -sz - 0.3).normalize(), width: 0.115, thick: 0.1, color: i, stiff: 0.42 });
+    const center = Array.from({ length: POINTS }, (_, p) => {
+      const s = p / (POINTS - 1);
+      return new THREE.Vector3(0, 1.1 + 0.2 * Math.sin(Math.min(1, s * 2.4) * 2.3) - 1.02 * Math.max(0, s - 0.12) ** 1.15, -0.64 - 0.4 * Math.sin(Math.min(1, s * 1.5) * 1.57) - 0.05 * Math.sin(s * 5.2) * s);
+    });
+    locks.push({ bone: 'body', center, strand: i, rest, out: new THREE.Vector3(sx, 0.2, -sz - 0.3).normalize(), width: 0.115, thick: 0.1, color: i, stiff: 0.42 });
   }
   return locks;
 }
@@ -122,6 +129,12 @@ export class Hair {
   private readonly colors: Float32Array;
   private readonly outs: THREE.Vector3[];
   private readonly pins: { id: DecorId | 'leaf'; lock: number; point: number; mesh: THREE.Mesh; age: number }[] = [];
+  /** How far the tail is braided, 0–1. */
+  braid = 0;
+  private braided = 0;
+  /** Where we look from. */
+  readonly eye = new THREE.Vector3(0, 1, 10);
+  private readonly tie = decorMesh('bow');
   /** A leaf came loose. */
   onLeaf?: (at: THREE.Vector3) => void;
   /** A lock turned silky. */
@@ -174,6 +187,8 @@ export class Hair {
     this.mesh.frustumCulled = false; // its vertices live in world space
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
+    this.tie.visible = false;
+    scene.add(this.tie);
   }
 
   /** Put every lock at rest where the horse is now. */
@@ -181,12 +196,28 @@ export class Hair {
     this.started = false;
   }
 
+  /** Braided this far at a point down the tail (the end stays a loose tuft). */
+  private woven(s: number): number {
+    const x = Math.min(1, Math.max(0, (this.braided * 1.35 - s) / 0.35));
+    return x * x * (3 - 2 * x) * (s > 0.82 ? 1 - ((s - 0.82) / 0.18) * 0.7 : 1);
+  }
+  /** One strand over the other. */
+  weave(share: number, side: number): void {
+    this.braid = Math.min(1, this.braid + share);
+    this.locks.forEach((lock, l) => {
+      if (!lock.center) return;
+      this.tangle[l] = Math.max(0, this.tangle[l]! - share * 1.5);
+      for (let p = 2; p < POINTS; p++) this.vel[(l * POINTS + p) * 3] = this.vel[(l * POINTS + p) * 3]! + side * 0.9;
+    });
+    if (this.braid >= 1) for (const p of this.pins.filter((q) => q.id === 'leaf' && this.locks[q.lock]!.center)) this.unpin(p);
+  }
   get mess(): number {
     return this.tangle.reduce((a, b) => a + b, 0) / this.tangle.length;
   }
   /** Wind, landings and hedges. Leaves get caught in the worst of it. */
   tousle(amount: number): void {
     for (let l = 0; l < this.tangle.length; l++) {
+      if (this.braid >= 1 && this.locks[l]!.center) continue; // that's what braids are for
       this.tangle[l] = Math.min(1, this.tangle[l]! + amount * (0.6 + 0.8 * Math.random()));
       if (this.tangle[l]! > 0.4 && Math.random() < 0.3 * amount && this.pins.filter((p) => p.id === 'leaf').length < 7) this.stick('leaf', l, 2 + Math.floor(Math.random() * 3));
     }
@@ -303,6 +334,8 @@ export class Hair {
 
   update(dt: number, bones: Record<BoneName, THREE.Bone>, scale: number): void {
     const { pts, vel } = this;
+    this.braided = this.started ? this.braided + (this.braid - this.braided) * (1 - Math.exp(-dt * 5)) : this.braid;
+    const across = new THREE.Vector3().setFromMatrixColumn(bones.body.matrixWorld, 0).normalize();
     const h = Math.min(dt, 1 / 30);
     const t = clock.value;
     const target = new THREE.Vector3(), out = new THREE.Vector3(), inv = new THREE.Vector3();
@@ -323,6 +356,8 @@ export class Hair {
         const s = p / (POINTS - 1);
         const k = o + p * 3;
         target.copy(lock.rest[p]!);
+        const plait = lock.center && this.braided > 0.01 ? this.woven(s) : 0;
+        if (plait) target.lerp(lock.center![p]!, plait);
         if (mess > 0 && p > 0) {
           // Knots: kinked every which way, and standing out from the horse.
           const a = mess * (0.12 + 0.16 * s);
@@ -351,7 +386,9 @@ export class Hair {
         pts[k + 1] = Math.max(0.03, pts[k + 1]! + vel[k + 1]! * h);
         pts[k + 2] = pts[k + 2]! + vel[k + 2]! * h;
         // Hair doesn't stretch.
-        const len = lock.rest[p]!.distanceTo(lock.rest[p - 1]!) * scale;
+        let len = lock.rest[p]!.distanceTo(lock.rest[p - 1]!);
+        if (plait) len += (lock.center![p]!.distanceTo(lock.center![p - 1]!) - len) * plait;
+        len *= scale;
         const dx = pts[k]! - pts[k - 3]!, dy = pts[k + 1]! - pts[k - 2]!, dz = pts[k + 2]! - pts[k - 1]!;
         const f = len / (Math.hypot(dx, dy, dz) || 1);
         pts[k] = pts[k - 3]! + dx * f;
@@ -368,14 +405,29 @@ export class Hair {
         const f2 = f * f, f3 = f2 * f;
         const b0 = -0.5 * f3 + f2 - 0.5 * f, b1 = 1.5 * f3 - 2.5 * f2 + 1, b2 = -1.5 * f3 + 2 * f2 + 0.5 * f, b3 = 0.5 * f3 - 0.5 * f2;
         const d0 = -1.5 * f2 + 2 * f - 0.5, d1 = 4.5 * f2 - 5 * f, d2 = -4.5 * f2 + 4 * f + 0.5, d3 = 1.5 * f2 - f;
-        const cx = pts[i0]! * b0 + pts[i1]! * b1 + pts[i2]! * b2 + pts[i3]! * b3;
-        const cy = pts[i0 + 1]! * b0 + pts[i1 + 1]! * b1 + pts[i2 + 1]! * b2 + pts[i3 + 1]! * b3;
-        const cz = pts[i0 + 2]! * b0 + pts[i1 + 2]! * b1 + pts[i2 + 2]! * b2 + pts[i3 + 2]! * b3;
+        let cx = pts[i0]! * b0 + pts[i1]! * b1 + pts[i2]! * b2 + pts[i3]! * b3;
+        let cy = pts[i0 + 1]! * b0 + pts[i1 + 1]! * b1 + pts[i2 + 1]! * b2 + pts[i3 + 1]! * b3;
+        let cz = pts[i0 + 2]! * b0 + pts[i1 + 2]! * b1 + pts[i2 + 2]! * b2 + pts[i3 + 2]! * b3;
         let tx = pts[i0]! * d0 + pts[i1]! * d1 + pts[i2]! * d2 + pts[i3]! * d3;
         let ty = pts[i0 + 1]! * d0 + pts[i1 + 1]! * d1 + pts[i2 + 1]! * d2 + pts[i3 + 1]! * d3;
         let tz = pts[i0 + 2]! * d0 + pts[i1 + 2]! * d1 + pts[i2 + 2]! * d2 + pts[i3 + 2]! * d3;
         const tl = Math.hypot(tx, ty, tz) || 1;
         tx /= tl; ty /= tl; tz /= tl;
+        // In a braid three strands swing over and under each other; the rest hides inside them.
+        let fat = 1;
+        const plait = lock.center && this.braided > 0.01 ? this.woven(s) * Math.min(1, s * 7) * Math.min(1, Math.max(0, (0.86 - s) / 0.12)) : 0;
+        if (plait) {
+          const th = 6.283 * (2.3 * s + lock.strand! / 3), dth = 6.283 * 2.3;
+          const A = 0.078 * plait * scale, B = 0.052 * plait * scale;
+          const bx = ty * across.z - tz * across.y, by = tz * across.x - tx * across.z, bz = tx * across.y - ty * across.x;
+          const o1 = A * Math.sin(th), o2 = B * Math.sin(2 * th);
+          cx += across.x * o1 + bx * o2; cy += across.y * o1 + by * o2; cz += across.z * o1 + bz * o2;
+          const e1 = (A * Math.cos(th) * dth) / (tl * (POINTS - 1)), e2 = (2 * B * Math.cos(2 * th) * dth) / (tl * (POINTS - 1));
+          tx += across.x * e1 + bx * e2; ty += across.y * e1 + by * e2; tz += across.z * e1 + bz * e2;
+          const nl = Math.hypot(tx, ty, tz);
+          tx /= nl; ty /= nl; tz /= nl;
+          fat = 1 - plait * (lock.strand! < 3 ? 0.34 : 0.72);
+        }
         // Across = tangent × out; up = across × tangent.
         let ax = ty * out.z - tz * out.y, ay = tz * out.x - tx * out.z, az = tx * out.y - ty * out.x;
         const al = Math.hypot(ax, ay, az) || 1;
@@ -383,7 +435,7 @@ export class Hair {
         const ux = ay * tz - az * ty, uy = az * tx - ax * tz, uz = ax * ty - ay * tx;
         const shape = (0.45 + 0.55 * Math.sin(Math.min(1, s * 2.1) * 1.57)) * Math.sqrt(Math.max(0, 1 - s ** 2.6)) * scale;
         const frizz = 1 + mess * 0.3 * Math.sin(s * 21 + l * 2.1);
-        const W = lock.width * shape * frizz + 0.0005, T = lock.thick * shape + 0.0005;
+        const W = lock.width * shape * frizz * fat + 0.0005, T = lock.thick * shape * fat + 0.0005;
         for (let j = 0; j < SIDES; j++) {
           const an = (j / SIDES) * Math.PI * 2;
           const ridge = 1 + 0.07 * Math.cos(an * 3);
@@ -403,6 +455,17 @@ export class Hair {
     this.started = true;
     (this.mesh.material as THREE.MeshStandardMaterial).roughness = 0.3 + 0.35 * this.mess;
     const x = new THREE.Vector3(), y = new THREE.Vector3(), z = new THREE.Vector3(), basis = new THREE.Matrix4();
+    this.tie.visible = this.braided > 0.93;
+    if (this.tie.visible) {
+      const k = (this.locks.findIndex((q) => q.center) * POINTS + 4) * 3;
+      y.fromArray(pts, k - 3).sub(x.fromArray(pts, k)).normalize();
+      // The bow sits on the outside, turned towards whoever looks from the side.
+      z.copy(this.eye).sub(x).projectOnPlane(y).normalize();
+      x.crossVectors(y, z);
+      this.tie.quaternion.setFromRotationMatrix(basis.makeBasis(x, y, z));
+      this.tie.position.fromArray(pts, k).addScaledVector(z, 0.075 * scale);
+      this.tie.scale.setScalar(scale * 1.25 * Math.min(1, (this.braided - 0.93) * 16));
+    }
     for (const p of this.pins) {
       const k = (p.lock * POINTS + p.point) * 3, lock = this.locks[p.lock]!;
       p.age += dt;
@@ -423,6 +486,7 @@ export class Hair {
   }
 
   dispose(): void {
+    this.tie.removeFromParent();
     for (const p of this.pins.splice(0)) p.mesh.removeFromParent();
     this.mesh.geometry.dispose();
   }

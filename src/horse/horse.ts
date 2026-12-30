@@ -40,7 +40,9 @@ const LEGS = ['fl', 'fr', 'bl', 'br'] as const;
 /** Trot: diagonal legs move together. */
 const PHASE = { fl: 0, br: 0.12, fr: Math.PI, bl: Math.PI + 0.12 };
 
-export type Activity = 'idle' | 'graze' | 'walk' | 'jump' | 'eat' | 'petted' | 'wash' | 'shake';
+export type Activity = 'idle' | 'graze' | 'walk' | 'jump' | 'eat' | 'petted' | 'wash' | 'shake' | 'sleep';
+/** Hooves in the order everything about them is stored. */
+export const HOOVES = ['flH', 'frH', 'blH', 'brH'] as const;
 
 interface Jump {
   t: number;
@@ -62,6 +64,12 @@ export class Horse {
   readonly bones = {} as Record<BoneName, THREE.Bone>;
   readonly body: THREE.SkinnedMesh;
   private readonly mud: THREE.BufferAttribute;
+  private readonly polish: { over: THREE.Color[]; under: THREE.Color[]; fill: { value: number[] } };
+  private readonly stepping = [false, false, false, false];
+  /** A painted hoof came down. */
+  onStep?: (hoof: number, at: THREE.Vector3) => void;
+  /** 0 awake … 1 eyes shut. */
+  sleepy = 0;
   /** 0 dry … 1 dripping. */
   wet = 0;
   activity: Activity = 'idle';
@@ -95,7 +103,9 @@ export class Horse {
     g.setAttribute('color', paint(base, breed));
     this.mud = new THREE.BufferAttribute(new Float32Array(base.getAttribute('position').count), 1).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('mud', this.mud);
-    this.body = new THREE.SkinnedMesh(g, coatMaterial({ vertexColors: true, mud: true, rim: breed.rim, rimStrength: 0.32, hoof: breed.hoof, ...(breed.stars ? { stars: breed.stars } : {}) }));
+    const four = (c: string): THREE.Color[] => [0, 1, 2, 3].map(() => new THREE.Color(c));
+    this.polish = { over: four(breed.hoof), under: four(breed.hoof), fill: { value: [0, 0, 0, 0] } };
+    this.body = new THREE.SkinnedMesh(g, coatMaterial({ vertexColors: true, mud: true, paint: this.polish, rim: breed.rim, rimStrength: 0.32, hoof: breed.hoof, ...(breed.stars ? { stars: breed.stars } : {}) }));
     this.body.castShadow = this.body.receiveShadow = true;
     this.body.frustumCulled = false;
 
@@ -112,22 +122,44 @@ export class Horse {
     this.root.updateMatrixWorld(true);
     this.body.bind(new THREE.Skeleton(BONE_NAMES.map((n) => this.bones[n])));
 
-    const attach = (bone: BoneName): THREE.Group => {
-      const holder = new THREE.Group();
-      const at = BONES[bone].at;
-      holder.position.set(-at[0], -at[1], -at[2]);
-      this.bones[bone].add(holder);
-      return holder;
-    };
-    this.face = buildFace(breed, attach('head'));
+    this.face = buildFace(breed, this.attach('head'));
     this.wings = breed.wings ? new Wings(breed.wings, breed.rim) : null;
-    if (this.wings) attach('body').add(this.wings.group);
+    if (this.wings) this.attach('body').add(this.wings.group);
 
     this.root.scale.setScalar(breed.size);
     this.hair = new Hair(breed, scene);
     scene.add(this.root, this.hair.mesh);
   }
 
+  /** Something that moves with a bone, placed in resting-pose coordinates. */
+  attach(bone: BoneName): THREE.Group {
+    const holder = new THREE.Group();
+    const at = BONES[bone].at;
+    holder.position.set(-at[0], -at[1], -at[2]);
+    this.bones[bone].add(holder);
+    return holder;
+  }
+  showWings(yes: boolean): void {
+    if (this.wings) this.wings.group.visible = yes;
+  }
+  hoofAt(i: number): THREE.Vector3 {
+    return this.point(HOOVES[i]!, [i % 2 ? -0.187 : 0.187, 0.08, i < 2 ? 0.37 : -0.36]);
+  }
+  /** Brush some polish on; a new colour goes on top of the old. Returns how covered the hoof is. */
+  paintHoof(i: number, color: string, amount: number): number {
+    const { over, under, fill } = this.polish;
+    const c = new THREE.Color(color);
+    if (!over[i]!.equals(c)) {
+      if (fill.value[i]! > 0.5) under[i]!.copy(over[i]!);
+      over[i]!.copy(c);
+      fill.value[i] = 0;
+    }
+    return (fill.value[i] = Math.min(1, fill.value[i]! + amount));
+  }
+  /** The colour of a painted hoof, or null. */
+  polished(i: number): THREE.Color | null {
+    return this.polish.fill.value[i]! > 0.6 ? this.polish.over[i]! : null;
+  }
   get position(): THREE.Vector3 {
     return this.root.position;
   }
@@ -135,7 +167,7 @@ export class Horse {
     return this.root.rotation.y;
   }
   get busy(): boolean {
-    return this.jumping !== null || this.activity === 'eat' || this.activity === 'wash' || this.activity === 'shake';
+    return this.jumping !== null || this.activity === 'eat' || this.activity === 'wash' || this.activity === 'shake' || this.activity === 'sleep';
   }
   get airborne(): boolean {
     return !!this.jumping && this.jumping.took && !this.jumping.landed;
@@ -147,6 +179,10 @@ export class Horse {
   }
 
   place(x: number, z: number, heading: number): void {
+    // Whatever it was in the middle of, it's here now.
+    if (this.jumping) this.activity = 'idle';
+    this.jumping = null;
+    this.speed = 0;
     this.root.position.set(x, 0, z);
     this.root.rotation.y = heading;
     this.hair.reset();
@@ -301,6 +337,15 @@ export class Horse {
       if (cyc > 0.3 && this.biteWas <= 0.3) this.onBite?.();
       this.biteWas = cyc;
       rate = 14;
+    } else if (this.activity === 'sleep') {
+      // Down in the grass with the legs tucked in, nose sinking as it dozes off.
+      bodyY = -0.53;
+      for (const leg of LEGS) { a[`${leg}U`] = leg[0] === 'f' ? -1.35 : -1.15; a[`${leg}L`] = leg[0] === 'f' ? 2.55 : 2.2; a[`${leg}H`] = 0.3; }
+      const nod = this.sleepy < 1 ? 0.05 * Math.sin(this.t * 1.1) * this.sleepy : 0.025 * Math.sin(this.t * 1.25);
+      a.neck = 0.12 + 0.72 * this.sleepy + nod;
+      a.head = 0.02 - 0.1 * this.sleepy;
+      a.earLz = 0.45 * this.sleepy; a.earRz = -0.45 * this.sleepy;
+      rate = 3.5;
     } else if (this.activity === 'wash') {
       a.neck = a.head = 0;
       this.happy = Math.max(this.happy, this.wet > 0.25 && Math.sin(this.t * 0.9) > 0.1 ? 0.2 : 0);
@@ -408,7 +453,7 @@ export class Horse {
     if (this.blink < 0) this.blink = 1.8 + Math.random() * 4;
     this.happy = Math.max(0, this.happy - dt);
     const joy = this.happy > 0;
-    const lid = this.blink < 0.13 ? 0.08 : 1;
+    const lid = this.blink < 0.13 ? 0.08 : Math.max(0.08, 1 - this.sleepy);
     this.face.open.forEach((o) => { o.visible = !joy; o.scale.y = lid; });
     this.face.happy.forEach((o) => (o.visible = joy));
 
@@ -421,7 +466,7 @@ export class Horse {
     this.bones.earR.rotation.z = -r('earRz');
     this.squashV += (-this.squash * 190 - this.squashV * 13) * dt;
     this.squash += this.squashV * dt;
-    const breathe = 0.006 * Math.sin(this.t * 1.9);
+    const breathe = this.activity === 'sleep' ? 0.016 * Math.sin(this.t * 1.25) : 0.006 * Math.sin(this.t * 1.9);
     const sq = 1 + Math.max(-0.2, Math.min(0.2, this.squash));
     this.pivot.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
     this.bones.body.scale.set(1 + breathe, 1 + breathe, 1);
@@ -438,6 +483,11 @@ export class Horse {
     }
     this.root.updateMatrixWorld(true);
     this.hair.update(dt, this.bones, this.breed.size);
+    if (this.onStep) for (let i = 0; i < 4; i++) {
+      const at = this.hoofAt(i), up = at.y > 0.135 * this.breed.size;
+      if (this.stepping[i] && !up && this.activity !== 'sleep' && this.polished(i)) this.onStep(i, at);
+      this.stepping[i] = up;
+    }
   }
 
   dispose(): void {

@@ -4,7 +4,9 @@ import { SPREADS, spreadById, type SpreadId } from './kitchen/spreads';
 import type { ToppingId } from './kitchen/bread';
 import type { Held } from './kitchen/kitchen';
 import type { DecorId } from './horse/decor';
-import { MAX_FUEL } from './state';
+import { MAX_FUEL, PAINTS } from './state';
+
+export type LookTool = DecorId | 'brush' | 'braid' | 'paint';
 
 const svg = (inner: string, box = 24): string => `<svg viewBox="0 0 ${box} ${box}" aria-hidden="true">${inner}</svg>`;
 export const ICON = {
@@ -18,8 +20,11 @@ export const ICON = {
   redo: svg('<path fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" d="M5 12a7 7 0 107-7H7.500M10.500 1.800L7.300 5l3.200 3.200"/>'),
 };
 const BRUSH = '<path fill="none" stroke="#c94777" stroke-width="5" stroke-linecap="round" d="M17.500 17.500L27 27"/><ellipse cx="11.500" cy="11.500" rx="7.500" ry="10" transform="rotate(-45 11.500 11.500)" fill="#ff7fa8" stroke="#c94777" stroke-width="1.500"/><path fill="#ffd24a" d="M11.500 16c-5-3.500-3.800-7.500-1.300-7.300.8.100 1.300.800 1.300 1.300 0-.5.5-1.200 1.300-1.300 2.500-.2 3.700 3.800-1.300 7.300z"/>';
-const LOOKS: { id: DecorId | 'brush'; name: string; art: string }[] = [
+const MOON = '<path fill="#ffd76a" stroke="#b98419" stroke-width="1.500" stroke-linejoin="round" d="M19.500 4A12.500 12.500 0 1027 21.500 10.500 10.500 0 0119.500 4z"/><path fill="#fff0b8" d="M25 4l1.200 2.600 2.800.4-2 2 .5 2.800L25 10.400l-2.500 1.400.5-2.800-2-2 2.800-.4z"/>';
+const LOOKS: { id: LookTool; name: string; art: string }[] = [
   { id: 'brush', name: 'Brush', art: BRUSH },
+  { id: 'braid', name: 'Braid', art: '<g stroke="#9a5fc9" stroke-width="1.200"><path fill="#ff8fb4" d="M12 3c6 1 9 4 8 7s-6 4-8 1-2-6 0-8z"/><path fill="#8fd0ff" d="M20 6c-6 2-9 5-8 8s6 4 8 1 2-7 0-9z"/><path fill="#ffd86b" d="M12 11c6 1 9 4 8 7s-6 4-8 1-2-6 0-8z"/><path fill="#ff8fb4" d="M20 15c-6 2-8 4-7 6.500s5 3 7 .5 1.500-5 0-7z"/><path fill="#8fd0ff" d="M14 24h4l3 5.500h-10z"/></g><path fill="#ff5d92" stroke="#c93a6e" stroke-width="1" d="M16 23.500l-5-2.500v5zM16 23.500l5-2.500v5z"/>' },
+  { id: 'paint', name: 'Hooves', art: '<path fill="#5b3a6e" d="M12.500 2h7l1 10h-9z"/><path fill="#8d5cf6" stroke="#5b32b5" stroke-width="1.500" stroke-linejoin="round" d="M10 12.500h12c3.500 2 5 5 5 9 0 5-2.500 8-5.500 8h-11C7.500 29.500 5 26.500 5 21.500c0-4 1.500-7 5-9z"/><path fill="#fff" d="M12 18l1 2.200 2.400.3-1.800 1.600.5 2.400L12 23.300l-2.100 1.200.5-2.400-1.800-1.600 2.400-.3z"/>' },
   { id: 'daisy', name: 'Flower', art: `<g fill="#fff" stroke="#e7c3d0" stroke-width=".8">${[0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<ellipse cx="16" cy="7.500" rx="3.300" ry="5.800" transform="rotate(${a} 16 16)"/>`).join('')}</g><circle cx="16" cy="16" r="4.600" fill="#ffc62e"/>` },
   { id: 'bow', name: 'Bow', art: '<path fill="#ff7fa8" stroke="#c93a6e" stroke-width="1.300" stroke-linejoin="round" d="M15 17l-5 11 4.500-1.500L16 19l1.500 7.500L22 28l-5-11z"/><path fill="#ff5d92" stroke="#c93a6e" stroke-width="1.300" stroke-linejoin="round" d="M16 14C11 7 4 6 3 9s0 9 2 10.500S13 18 16 14c5-7 12-8 13-5s0 9-2 10.500S19 18 16 14z"/><circle cx="16" cy="14" r="3.400" fill="#ff9dbf" stroke="#c93a6e" stroke-width="1.200"/>' },
   { id: 'star', name: 'Star', art: '<path fill="#ffcb3d" stroke="#d1911b" stroke-width="1.500" stroke-linejoin="round" d="M16 3.500l3.700 8 8.700 1-6.400 6 1.700 8.700L16 22.900l-7.700 4.300L10 18.500l-6.400-6 8.700-1z"/>' },
@@ -38,7 +43,9 @@ export interface UiEvents {
   jump(): void;
   wash(id: string): void;
   groom(id: string): void;
-  look(what: DecorId | 'brush'): void;
+  look(what: LookTool): void;
+  color(i: number): void;
+  sleep(id: string): void;
   /** Dragging a flower or bow out of the tray. */
   lookCarry(x: number, y: number): void;
   lookDrop(): void;
@@ -105,6 +112,7 @@ export class Ui {
       <section class="groom" hidden>
         <p class="hint"></p>
         <div class="meter" role="progressbar" aria-label="How silky"><i></i></div>
+        <div class="tray paints" role="group" aria-label="Polish" hidden>${PAINTS.map((c, i) => `<button data-paint="${i}" aria-label="Polish ${i + 1}"><i style="--c:${c}"></i></button>`).join('')}</div>
         <div class="tray toppings looks" role="group" aria-label="Brush and decorations">
           ${LOOKS.map((t) => `<button data-look="${t.id}" class="tool"><i>${svg(t.art, 32)}</i><span>${t.name}</span></button>`).join('')}
         </div>
@@ -149,8 +157,8 @@ export class Ui {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-look]');
       dragged = false;
       if (!b || carry) return;
-      on.look(b.dataset.look as DecorId | 'brush');
-      if (b.dataset.look === 'brush') return;
+      on.look(b.dataset.look as LookTool);
+      if (['brush', 'braid', 'paint'].includes(b.dataset.look!)) return;
       carry = { x: e.clientX, y: e.clientY, out: false, id: e.pointerId };
       try { b.setPointerCapture(e.pointerId); } catch { /* already gone */ }
     });
@@ -181,7 +189,9 @@ export class Ui {
       else if (action === 'makeBread') on.makeBread(id!);
       else if (action === 'wash') on.wash(id!);
       else if (action === 'groom') on.groom(id!);
-      else if (b.dataset.look) on.look(b.dataset.look as DecorId | 'brush');
+      else if (action === 'sleep') on.sleep(id!);
+      else if (b.dataset.paint) on.color(Number(b.dataset.paint));
+      else if (b.dataset.look && e.detail === 0) on.look(b.dataset.look as LookTool);
       else if (action === 'settings') this.q<HTMLDialogElement>('dialog').showModal();
       else if (action === 'closeSettings') this.q<HTMLDialogElement>('dialog').close();
       else if (action) (on as unknown as Record<string, () => void>)[action]?.();
@@ -224,10 +234,11 @@ export class Ui {
           <p>${chosen.breed.kind}. <span class="loves"><i style="--c:${spreadById(chosen.breed.loves).color}"></i>Loves ${spreadById(chosen.breed.loves).name.toLowerCase()}</span></p>
           <div class="pips" aria-label="${chosen.fuel} rainbows left">${pips(chosen.fuel)}</div>
           <div class="acts">
-            <button class="act" data-do="jump" ${v.busy ? 'disabled' : ''}>${ICON.rainbow}Jump</button>
+            <button class="act big" data-do="jump" ${v.busy ? 'disabled' : ''}>${ICON.rainbow}Jump</button>
+            <button class="act big feed" data-do="makeBread" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${ICON.bread}Rugbrød</button>
             <button class="act${chosen.muddy ? ' wants' : ''}" data-do="wash" data-id="${chosen.breed.id}" ${v.busy || !chosen.muddy ? 'disabled' : ''}>${ICON.hose}${chosen.muddy ? 'Hose' : 'Clean'}</button>
             <button class="act${chosen.tangled ? ' wants' : ''}" data-do="groom" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${svg(BRUSH, 32)}${chosen.tangled ? 'Brush' : 'Style'}</button>
-            <button class="act feed" data-do="makeBread" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${ICON.bread}Rugbrød</button>
+            <button class="act" data-do="sleep" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${svg(MOON, 32)}Bedtime</button>
           </div>
         </article>`
       : `<div class="faces">${v.horses.map(face).join('')}${next}</div>
@@ -258,7 +269,11 @@ export class Ui {
     const h = this.q('.groom .hint');
     if (h.textContent !== text) h.textContent = text;
   }
-  look(which: DecorId | 'brush'): void {
+  color(i: number): void {
+    for (const b of this.root.querySelectorAll<HTMLElement>('[data-paint]')) b.classList.toggle('on', b.dataset.paint === String(i));
+  }
+  look(which: LookTool): void {
+    this.q('.paints').hidden = which !== 'paint';
     for (const b of this.root.querySelectorAll<HTMLElement>('[data-look]')) b.classList.toggle('on', b.dataset.look === which);
   }
   clean(share: number, text: string): void {

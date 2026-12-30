@@ -10,17 +10,24 @@ interface CoatOptions extends THREE.MeshStandardMaterialParameters {
   stars?: string;
   /** Paints hooves (drawn per pixel, for a clean edge). */
   hoof?: string;
+  /** Nail polish: colour, what's under it and how much is covered, per hoof (fl, fr, bl, br). */
+  paint?: { over: THREE.Color[]; under: THREE.Color[]; fill: { value: number[] } };
   /** Can get muddy: reads a `mud` attribute, 0–1 per vertex. */
   mud?: boolean;
 }
 
 /** A matte, velvety surface: light wraps softly around the edges, optionally with stars in the coat. */
-export function coatMaterial({ rim = '#ffffff', rimPower = 2.6, rimStrength = 0.4, stars, hoof, mud, ...rest }: CoatOptions): THREE.MeshStandardMaterial {
+export function coatMaterial({ rim = '#ffffff', rimPower = 2.6, rimStrength = 0.4, stars, hoof, mud, paint, ...rest }: CoatOptions): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0, envMapIntensity: 0.55, ...rest });
   m.onBeforeCompile = (s) => {
     s.uniforms.uRim = { value: new THREE.Color(rim) };
     s.uniforms.uStars = { value: new THREE.Color(stars ?? '#000') };
     s.uniforms.uHoof = { value: new THREE.Color(hoof ?? '#000') };
+    if (paint) {
+      s.uniforms.uOver = { value: paint.over };
+      s.uniforms.uUnder = { value: paint.under };
+      s.uniforms.uFill = paint.fill;
+    }
     s.uniforms.uTime = clock;
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vRest;${mud ? ' attribute float mud; varying float vMud;' : ''}`)
@@ -30,6 +37,7 @@ export function coatMaterial({ rim = '#ffffff', rimPower = 2.6, rimStrength = 0.
         '#include <common>',
         `#include <common>
         uniform vec3 uHoof; uniform vec3 uRim; uniform vec3 uStars; uniform float uTime; varying vec3 vRest;
+        ${paint ? 'uniform vec3 uOver[4]; uniform vec3 uUnder[4]; uniform float uFill[4]; float polish = 0.0; vec3 polishC = vec3(0.0);' : ''}
         vec3 hash3(vec3 p){ p = fract(p*vec3(.1031,.1030,.0973)); p += dot(p,p.yxz+33.33); return fract((p.xxy+p.yxx)*p.zyx); }
         ${
           mud
@@ -46,7 +54,17 @@ export function coatMaterial({ rim = '#ffffff', rimPower = 2.6, rimStrength = 0.
         hoof
           ? `#include <color_fragment>
         float hoofEdge = 0.15 + 0.012 * sin(atan(vRest.x, vRest.z) * 3.0), hw = fwidth(vRest.y) + 0.001;
-        diffuseColor.rgb = mix(uHoof * (0.85 + 1.1 * vRest.y), diffuseColor.rgb, smoothstep(hoofEdge - hw, hoofEdge + hw, vRest.y));
+        vec3 hoofC = uHoof;
+        ${
+          paint
+            ? `int hi = (vRest.z > 0.0 ? 0 : 2) + (vRest.x > 0.0 ? 0 : 1);
+        float pn = vnoise(vRest * 24.0) * 0.8 + vnoise(vRest * 60.0) * 0.2;
+        polish = smoothstep(pn - 0.05, pn + 0.05, uFill[hi] * 1.15 - 0.07) * (1.0 - smoothstep(hoofEdge - hw, hoofEdge + hw, vRest.y));
+        polishC = uOver[hi];
+        hoofC = mix(uUnder[hi], polishC, polish);`
+            : ''
+        }
+        diffuseColor.rgb = mix(hoofC * (0.85 + 1.1 * vRest.y), diffuseColor.rgb, smoothstep(hoofEdge - hw, hoofEdge + hw, vRest.y));
         ${
           mud
             ? `float mn = vnoise(vRest * 15.0) * 0.65 + vnoise(vRest * 41.0) * 0.35;
@@ -60,6 +78,13 @@ export function coatMaterial({ rim = '#ffffff', rimPower = 2.6, rimStrength = 0.
         '#include <opaque_fragment>',
         `float rimF = ${mud ? '(1.0 - 0.85 * mudOn) * ' : ''}pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), ${rimPower.toFixed(2)});
         outgoingLight += uRim * rimF * ${rimStrength.toFixed(2)};
+        ${
+          paint
+            ? `vec3 gq = vRest * 85.0, gh = hash3(floor(gq));
+        float fleck = step(0.72, gh.x) * smoothstep(0.5, 0.15, length(fract(gq) - 0.5)) * (0.35 + 0.65 * pow(0.5 + 0.5 * sin(uTime * (1.5 + gh.y * 3.0) + gh.z * 40.0), 3.0));
+        outgoingLight += polish${mud ? ' * (1.0 - mudOn)' : ''} * (polishC * 0.22 + mix(polishC, vec3(1.0), 0.6) * fleck);`
+            : ''
+        }
         ${
           stars
             ? `for (int o = 0; o < 2; o++) {
@@ -75,6 +100,6 @@ export function coatMaterial({ rim = '#ffffff', rimPower = 2.6, rimStrength = 0.
         #include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => `coat${rimPower}|${rimStrength}|${stars ? 1 : 0}|${hoof ? 1 : 0}|${mud ? 1 : 0}`;
+  m.customProgramCacheKey = () => `coat${rimPower}|${rimStrength}|${stars ? 1 : 0}|${hoof ? 1 : 0}|${mud ? 1 : 0}|${paint ? 1 : 0}`;
   return m;
 }

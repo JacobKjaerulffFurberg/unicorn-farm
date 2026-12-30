@@ -50,3 +50,36 @@ export class Brush {
     this.group.visible = false;
   }
 }
+
+/** The little brush from the polish bottle. */
+export class PolishBrush {
+  readonly group = new THREE.Group();
+  private readonly tip = new THREE.MeshStandardMaterial({ roughness: 0.25 });
+  private readonly to = new THREE.Vector3();
+  constructor(scene: THREE.Scene) {
+    const part = (g: THREE.BufferGeometry, m: THREE.Material, y: number): void => {
+      const o = new THREE.Mesh(g, m);
+      o.position.y = y;
+      o.castShadow = true;
+      this.group.add(o);
+    };
+    part(new THREE.CapsuleGeometry(0.026, 0.07, 6, 14), this.tip, 0.05);
+    part(new THREE.CylinderGeometry(0.012, 0.012, 0.08, 10), new THREE.MeshStandardMaterial({ color: '#e8e2f2', roughness: 0.3 }), 0.13);
+    part(new THREE.CylinderGeometry(0.03, 0.042, 0.26, 20), new THREE.MeshStandardMaterial({ color: '#4a2a5b', roughness: 0.3 }), 0.29);
+    this.group.visible = false;
+    scene.add(this.group);
+  }
+  move(at: THREE.Vector3, camera: THREE.Camera, color: string, dt: number): void {
+    this.tip.color.set(color);
+    this.to.copy(camera.position).sub(at).setLength(0.17).add(at);
+    if (!this.group.visible) this.group.position.copy(this.to);
+    this.group.visible = true;
+    this.group.position.lerp(this.to, 1 - Math.exp(-dt * 30));
+    this.group.quaternion.copy(camera.quaternion);
+    this.group.rotateZ(-0.55);
+    this.group.rotateX(0.35);
+  }
+  hide(): void {
+    this.group.visible = false;
+  }
+}

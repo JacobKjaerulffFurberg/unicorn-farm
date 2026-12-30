@@ -13,12 +13,17 @@ export interface Save {
   tangle: Record<string, number>;
   /** What each horse wears in its hair. */
   style: Record<string, Pinned[]>;
+  /** How far each tail is braided, 0–1. */
+  braid: Record<string, number>;
+  /** Polish on each hoof: a colour number, or -1. */
+  hooves: Record<string, number[]>;
   served: number;
   sound: boolean;
 }
 const KEY = 'unicorn-farm';
 export const MAX_FUEL = 6;
-export const fresh = (): Save => ({ stars: 0, owned: BREEDS.filter((b) => b.cost === 0).map((b) => b.id), fuel: { rosa: 1 }, mud: {}, tangle: { havre: 0.7 }, style: {}, served: 0, sound: true });
+export const PAINTS = ['#ff4f9a', '#ffc21f', '#35c8f0', '#8d5cf6', '#3fd487', '#ff6a3d'];
+export const fresh = (): Save => ({ stars: 0, owned: BREEDS.filter((b) => b.cost === 0).map((b) => b.id), fuel: { rosa: 1 }, mud: {}, tangle: { havre: 0.7 }, style: {}, braid: {}, hooves: {}, served: 0, sound: true });
 
 export function parse(raw: string | null): Save {
   try {
@@ -32,6 +37,8 @@ export function parse(raw: string | null): Save {
       mud: Object.fromEntries(Object.entries(s.mud ?? {}).filter(([id, n]) => known.has(id) && Number.isFinite(n)).map(([id, n]) => [id, Math.min(1, Math.max(0, n))])),
       tangle: Object.fromEntries(Object.entries(s.tangle ?? base.tangle).filter(([id, n]) => known.has(id) && Number.isFinite(n)).map(([id, n]) => [id, Math.min(1, Math.max(0, n))])),
       style: Object.fromEntries(Object.entries(s.style ?? {}).filter(([id, l]) => known.has(id) && Array.isArray(l)).map(([id, l]) => [id, l.filter((p) => Array.isArray(p) && DECOR.includes(p[0]) && Number.isInteger(p[1]) && p[1] >= 0 && Number.isInteger(p[2])).slice(0, MAX_DECOR)])),
+      braid: Object.fromEntries(Object.entries(s.braid ?? {}).filter(([id, n]) => known.has(id) && Number.isFinite(n)).map(([id, n]) => [id, Math.min(1, Math.max(0, n))])),
+      hooves: Object.fromEntries(Object.entries(s.hooves ?? {}).filter(([id, l]) => known.has(id) && Array.isArray(l) && l.length === 4).map(([id, l]) => [id, l.map((n) => (Number.isInteger(n) && n >= 0 && n < PAINTS.length ? n : -1))])),
       served: s.served ?? 0,
       sound: s.sound ?? true,
     };

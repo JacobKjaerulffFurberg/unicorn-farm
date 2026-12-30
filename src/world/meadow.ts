@@ -139,11 +139,15 @@ export class Meadow {
   private readonly clouds: THREE.Object3D[] = [];
   private readonly flag: THREE.Mesh;
   private readonly sails = new THREE.Group();
+  private readonly hemi: THREE.HemisphereLight;
+  private readonly fog: THREE.Fog;
+  private readonly dark = { value: 0 };
 
   constructor(scene: THREE.Scene) {
     const g = this.group;
     scene.add(g);
-    scene.add(new THREE.HemisphereLight('#dfeaff', '#e6b9a6', 0.95));
+    this.hemi = new THREE.HemisphereLight('#dfeaff', '#e6b9a6', 0.95);
+    scene.add(this.hemi);
     const sun = (this.sun = new THREE.DirectionalLight('#ffe4b8', 2.45));
     sun.position.set(6, 9, 6.5);
     sun.castShadow = true;
@@ -160,16 +164,30 @@ export class Meadow {
         side: THREE.BackSide,
         depthWrite: false,
         fog: false,
+        uniforms: { uNight: this.dark, uTime: clock },
         vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-        fragmentShader: `varying vec3 d; void main(){ float y = normalize(d).y;
+        fragmentShader: `varying vec3 d; uniform float uNight, uTime;
+          float h3(vec3 p){ p = fract(p*.3183+vec3(.1,.2,.3)); p *= 17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+          void main(){ float y = normalize(d).y;
           vec3 c = mix(vec3(1.,.86,.74), vec3(.98,.79,.82), smoothstep(-.02,.1,y));
           c = mix(c, vec3(.68,.82,.95), smoothstep(.07,.3,y)); c = mix(c, vec3(.36,.64,.90), smoothstep(.26,.85,y));
+          if (uNight > .001) {
+            vec3 k = normalize(d);
+            vec3 n = mix(vec3(.40,.33,.62), vec3(.17,.20,.47), smoothstep(-.02,.22,y)); n = mix(n, vec3(.07,.09,.27), smoothstep(.2,.8,y));
+            vec3 q = k*46., id = floor(q); float r = h3(id);
+            float s = step(.925,r) * smoothstep(.32,.05,length(fract(q)-.5)) * (.55+.45*sin(uTime*(1.+r*3.)+r*90.));
+            n += s * smoothstep(.02,.16,y);
+            vec3 m = normalize(vec3(.115,.285,-1.)); float e = length(k-m), e2 = length(k-normalize(m+vec3(.027,.014,0.)));
+            n += vec3(.55,.52,.42)*exp(-e*9.)*.55;
+            n = mix(n, vec3(1.,.95,.78), smoothstep(.052,.049,e)*smoothstep(.041,.044,e2));
+            c = mix(c, n, uNight);
+          }
           gl_FragColor = vec4(c,1.); }`,
       }),
     );
     sky.renderOrder = -10;
     g.add(sky);
-    scene.fog = new THREE.Fog('#f3d9d0', 26, 74);
+    scene.fog = this.fog = new THREE.Fog('#f3d9d0', 26, 74);
 
     this.ground();
     this.plants();
@@ -353,16 +371,16 @@ export class Meadow {
     const lake = new THREE.Mesh(
       new THREE.CircleGeometry(1.35, 64).rotateX(-Math.PI / 2).scale(LAKE.rx, 1, LAKE.rz),
       new THREE.ShaderMaterial({
-        uniforms: { uTime: clock },
+        uniforms: { uTime: clock, uNight: this.dark },
         vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix*vec4(position,1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }',
-        fragmentShader: `varying vec3 vW; uniform float uTime;
+        fragmentShader: `varying vec3 vW; uniform float uTime, uNight;
           void main(){
             float a = sin(vW.x*1.7+uTime*.8)*sin(vW.z*4.2-uTime*1.1) + sin(vW.x*3.1-uTime*.6+vW.z*7.)*.6;
             vec3 v = normalize(cameraPosition - vW);
             vec3 c = mix(vec3(.16,.47,.62), vec3(.86,.72,.80), pow(1.-v.y,2.5));
             c = mix(c, vec3(.45,.72,.86), .35 + .12*a);
             float glint = smoothstep(1.25,1.5,a + sin(vW.x*9.+uTime*2.)*.25);
-            gl_FragColor = vec4(c + glint*.5, 1.);
+            gl_FragColor = vec4((c + glint*.5) * mix(vec3(1.), vec3(.2,.24,.5), uNight), 1.);
             #include <colorspace_fragment>
           }`,
       }),
@@ -532,6 +550,23 @@ export class Meadow {
     instances(geometry(reeds[0]!, reeds[1]!, reeds[2]!), sway(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, envMapIntensity: 0.25 })), 150, ['#7ea84e', '#a5b45c', '#c0b36a'], [0.9, 1.8], () => { const a = rand(-0.3, 3.4) + (rand() < 0.4 ? 3.1 : 0), k = rand(0.93, 1.05); return [LAKE.x + Math.cos(a) * LAKE.rx * k, LAKE.z + Math.sin(a) * LAKE.rz * k]; });
   }
 
+  /** 0 day … 1 night. */
+  night(n: number): void {
+    if (n === this.dark.value) return;
+    this.dark.value = n;
+    const mix = (c: THREE.Color, a: string, b: string): void => void c.set(a).lerp(new THREE.Color(b), n);
+    mix(this.sun.color, '#ffe4b8', '#a9bcff');
+    this.sun.intensity = 2.45 - 1.75 * n;
+    mix(this.hemi.color, '#dfeaff', '#7d8bea');
+    mix(this.hemi.groundColor, '#e6b9a6', '#5a4a8a');
+    this.hemi.intensity = 0.95 - 0.42 * n;
+    mix(this.fog.color, '#f3d9d0', '#5b4f92');
+    for (const c of this.clouds) {
+      const m = (c as THREE.Mesh).material as THREE.MeshStandardMaterial;
+      m.emissiveIntensity = 0.32 * (1 - n);
+      mix(m.color, '#ffffff', '#8f8fd0');
+    }
+  }
   update(dt: number): void {
     this.sails.rotation.z -= dt * 0.45;
     for (const c of this.clouds) {

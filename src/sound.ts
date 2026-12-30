@@ -84,6 +84,18 @@ export const sound = {
     brushAt = now;
     hiss(0, 0.16, Math.min(0.11, 0.03 + speed * 0.03), 2600 + Math.random() * 900, 0.8);
   },
+  paint: (): void => {
+    const now = performance.now();
+    if (now - brushAt < 110) return;
+    brushAt = now;
+    hiss(0, 0.1, 0.06, 1500 + Math.random() * 500, 2.2);
+  },
+  /** A music box, one note at a time. */
+  lullaby: (i: number): void => {
+    const f = [659.25, 783.99, 523.25, 587.33, 659.25, 523.25, 440, 392, 440, 523.25, 587.33, 523.25][i % 12]!;
+    bell(f, 0, 0.05);
+    if (i % 4 === 0) tone(f / 4, 0, 2.2, 0.06);
+  },
   /** Each finished lock is the next note up. */
   silky: (): void => bell(PENTA[note++ % PENTA.length]!, 0, 0.08),
   hop: (): void => tone(300, 0, 0.16, 0.16, 'sine', 620),

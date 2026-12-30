@@ -22,3 +22,8 @@ it('remembers hairdos, and drops ones that make no sense', () => {
   const { tangle: _t, style: _s, ...old } = fresh();
   expect(parse(JSON.stringify(old)).style).toEqual({});
 });
+it('remembers braids and polish, and ignores colours that do not exist', () => {
+  const s = parse(JSON.stringify({ ...fresh(), braid: { rosa: 4, ghost: 1 }, hooves: { rosa: [0, 99, -1, 2], havre: [1] } }));
+  expect(s.braid).toEqual({ rosa: 1 });
+  expect(s.hooves).toEqual({ rosa: [0, -1, -1, 2] });
+});
