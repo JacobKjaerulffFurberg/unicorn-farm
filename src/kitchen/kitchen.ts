@@ -9,7 +9,7 @@ export type Tool = { kind: 'finger' } | { kind: 'topping'; id: ToppingId };
 
 const rand = (a: number, b: number): number => a + Math.random() * (b - a);
 
-function woodTexture(base: string, dark: string, planks: number): THREE.Texture {
+export function woodTexture(base: string, dark: string, planks: number): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = c.height = 1024;
   const g = c.getContext('2d')!;
@@ -208,7 +208,7 @@ export class Kitchen {
   }
   private sprinkle(p: THREE.Vector2): void {
     if (this.tool.kind !== 'topping' || inside(p.x, p.y, -0.08) <= 0) return;
-    const gap = { cucumber: 0.27, radish: 0.2, cress: 0.24, flower: 0.21, stars: 0.24 }[this.tool.id];
+    const gap = { cucumber: 0.27, radish: 0.2, cress: 0.24, flower: 0.21, stars: 0.24, raspberry: 0.15, blueberry: 0.12, strawberry: 0.22, banana: 0.21, chocolate: 0.32 }[this.tool.id];
     if (p.distanceTo(this.lastTop) < gap) return;
     this.lastTop.copy(p);
     this.letGo(this.tool.id, p, 0.62);

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { fresh, nextFriend, parse, taste } from '../src/state';
+import { fresh, nextFriend, parse, taste, tasteIce } from '../src/state';
 
 it('starts over from a missing or broken save, and keeps a good one', () => {
   expect(parse(null)).toEqual(fresh());
@@ -26,4 +26,8 @@ it('remembers braids and polish, and ignores colours that do not exist', () => {
   const s = parse(JSON.stringify({ ...fresh(), braid: { rosa: 4, ghost: 1 }, hooves: { rosa: [0, 99, -1, 2], havre: [1] } }));
   expect(s.braid).toEqual({ rosa: 1 });
   expect(s.hooves).toEqual({ rosa: [0, -1, -1, 2] });
+});
+it('likes a tall ice cream with plenty on it', () => {
+  expect(tasteIce(0.4, 0)).toEqual({ points: 1, loved: false, fuel: 1 });
+  expect(tasteIce(1, 4)).toEqual({ points: 3, loved: true, fuel: 4 });
 });

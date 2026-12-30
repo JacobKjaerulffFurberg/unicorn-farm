@@ -6,9 +6,9 @@ import { BREEDS, breedById, type Breed } from './horse/breeds';
 import { decorMesh, MAX_DECOR, type DecorId } from './horse/decor';
 import { Horse, HOOVES } from './horse/horse';
 import { clock } from './horse/materials';
-import type { Bread } from './kitchen/bread';
 import { Kitchen } from './kitchen/kitchen';
-import { load, MAX_FUEL, PAINTS, nextFriend, store, taste, type Meal } from './state';
+import { Parlor } from './kitchen/parlor';
+import { load, MAX_FUEL, PAINTS, nextFriend, store, taste, tasteIce, type Meal } from './state';
 import { setSound, sound, unlock } from './sound';
 import { createRenderer, softEnvironment } from './stage';
 import { Ui, type LookTool } from './ui';
@@ -79,9 +79,11 @@ const MUDDY = 0.22;
 const fuelOf = (id: string): number => save.fuel[id] ?? 0;
 
 let selected: string | null = null;
-let mode: 'farm' | 'kitchen' | 'wash' | 'groom' | 'sleep' = 'farm';
+let mode: 'farm' | 'kitchen' | 'parlor' | 'wash' | 'groom' | 'sleep' = 'farm';
 let cookingFor: Breed = BREEDS[0]!;
-let meal: { horse: Horse; bread: Bread; score: ReturnType<typeof taste>; bites: number; eating: boolean } | null = null;
+/** Anything a horse can eat off the stump. */
+interface Food { group: THREE.Group; update(dt: number): void; bite(total: number): number; dispose(): void }
+let meal: { horse: Horse; food: Food; ice: boolean; score: ReturnType<typeof taste>; bites: number; eating: boolean } | null = null;
 let switching = false;
 let watch: { at: THREE.Vector3; until: number } | null = null; // the camera follows a jump
 let bubble: { horse: Horse; text: string; until: number } | null = null;
@@ -308,12 +310,56 @@ function cook(id: string): void {
     switching = false;
   });
 }
+// ---------------------------------------------------------------- softice
+const parlor = new Parlor(env);
+parlor.onLand = (heavy) => {
+  if (heavy) sound.drop(1.2);
+  else sound.sprinkle();
+  tick(heavy, 50);
+};
+let purring: 'ice' | 'sauce' | null = null;
+function serveIce(id: string): void {
+  if (switching || meal || washing || grooming || sleeping) return;
+  switching = true;
+  cookingFor = breedById(id);
+  unlock();
+  void ui.wipe(() => {
+    mode = 'parlor';
+    selected = null;
+    ui.bubble(null);
+    parlor.fresh();
+    ui.parlor(true, cookingFor);
+    iceHint();
+    resize();
+    switching = false;
+  });
+}
+function iceHint(): void {
+  const { ice } = parlor;
+  ui.icing(parlor.flavour, parlor.canPour, parlor.enough, !ice.poured ? 'Hold to pour' : parlor.canPour && ice.poured < 0.8 ? 'Keep holding' : ice.topped ? (ice.used.size > 2 ? 'What an ice cream!' : 'Hold a topping for more') : 'Now something on top');
+  // The lever shows where to press until the first ice cream is out.
+  if (ice.poured || parlor.busy) ui.cue(null);
+  else {
+    const p = parlor.grip.project(parlor.camera);
+    ui.cue('tap', (p.x * 0.5 + 0.5) * innerWidth, (0.5 - p.y * 0.5) * innerHeight);
+  }
+}
+function parlorStep(dt: number): void {
+  parlor.update(dt);
+  iceHint();
+  if (parlor.busy !== purring) sound.machine((purring = parlor.busy));
+  if (purring) tick(false, 70);
+}
+
 function leaveKitchen(after?: () => void): void {
   if (switching) return;
   switching = true;
+  sound.machine((purring = null));
+  ui.cue(null);
   void ui.wipe(() => {
     mode = 'farm';
     ui.kitchen(false);
+    ui.parlor(false);
     after?.();
     switching = false;
     resize();
@@ -321,17 +367,27 @@ function leaveKitchen(after?: () => void): void {
   });
 }
 function serve(): void {
-  if (switching || spoonfuls() === 0) return;
-  const eater = cookingFor;
+  if (switching || (mode === 'parlor' ? !parlor.enough : spoonfuls() === 0)) return;
+  const eater = cookingFor, iced = mode === 'parlor';
   leaveKitchen(() => {
-    const bread = kitchen.take();
-    const m: Meal = { coverage: bread.sim.coverage(), toppings: bread.helpings, used: bread.used };
     const h = horses.get(eater.id)!;
-    bread.group.scale.setScalar(0.52);
-    bread.group.position.copy(meadow.stump);
-    bread.group.rotation.set(0, 0.06, 0);
-    farm.add(bread.group);
-    meal = { horse: h, bread, score: taste(m, eater), bites: 0, eating: false };
+    let food: Food;
+    if (iced) {
+      const ice = parlor.take();
+      food = ice;
+      ice.group.scale.setScalar(0.48);
+      meal = { horse: h, food, ice: true, score: tasteIce(ice.poured, ice.used.size), bites: 0, eating: false };
+    } else {
+      const bread = kitchen.take();
+      food = bread;
+      const m: Meal = { coverage: bread.sim.coverage(), toppings: bread.helpings, used: bread.used };
+      bread.group.scale.setScalar(0.52);
+      meal = { horse: h, food, ice: false, score: taste(m, eater), bites: 0, eating: false };
+    }
+    h.treat = iced ? 1 : 0;
+    food.group.position.copy(meadow.stump);
+    food.group.rotation.set(0, 0.06, 0);
+    farm.add(food.group);
     const spot = meadow.stump.clone().add(new THREE.Vector3(-1.62 * eater.size, 0, 0)).setY(0);
     const start = (): void => {
       h.place(spot.x, spot.z, h.heading);
@@ -357,17 +413,17 @@ function serve(): void {
 }
 function bite(): void {
   if (!meal) return;
-  const { bread, horse, score } = meal;
-  const left = bread.bite(6);
+  const { food, ice, horse, score } = meal;
+  const left = food.bite(ice ? 7 : 6);
   meal.bites++;
   sound.munch();
   tick();
-  const at = meadow.stump.clone().add(new THREE.Vector3(-0.3 + 0.1 * meal.bites, 0.14, 0));
-  bits.burst('crumb', at, 12, 1.1, { colors: ['#6b4228', '#a87445', '#e9c78b'], size: 0.06, life: 0.8, up: 1.3, gravity: 6 });
+  const at = meadow.stump.clone().add(ice ? new THREE.Vector3(-0.08, 0.15 + 0.75 * left, 0) : new THREE.Vector3(-0.3 + 0.1 * meal.bites, 0.14, 0));
+  bits.burst('crumb', at, 12, 1.1, { colors: ice ? ['#fff3d6', '#ff9dbb', '#e0a052', '#6fc5ff'] : ['#6b4228', '#a87445', '#e9c78b'], size: 0.06, life: 0.8, up: 1.3, gravity: 6 });
   if (left > 0) return;
   // All gone: how was it?
   meal.horse.stop();
-  bread.dispose();
+  food.dispose();
   save.served++;
   save.fuel[horse.breed.id] = Math.min(MAX_FUEL, fuelOf(horse.breed.id) + score.fuel);
   store(save);
@@ -375,7 +431,7 @@ function bite(): void {
   const head = horse.point('head', [0, 2.1, 0.8]);
   bits.burst('heart', head, score.points * 5 + (score.loved ? 6 : 0), 0.9, { colors: ['#ff5f8f', '#ff9dbb', '#ffc2d2'], size: 0.3, life: 1.5, up: 1.2 });
   sound.love();
-  ui.note(score.loved ? `${horse.breed.name} loves it! ${score.fuel} rainbows` : `${['Mums!', 'So good!', 'Best rugbrød in Denmark!'][score.points - 1]} ${score.fuel} ${score.fuel === 1 ? 'rainbow' : 'rainbows'}`, 3200);
+  ui.note(score.loved ? `${horse.breed.name} loves it! ${score.fuel} rainbows` : `${['Mums!', 'So good!', ice ? 'Best softice in Denmark!' : 'Best rugbrød in Denmark!'][score.points - 1]} ${score.fuel} ${score.fuel === 1 ? 'rainbow' : 'rainbows'}`, 3200);
   meal = null;
   setTimeout(() => rainbowJump(horse, false, score.points === 3), 900);
 }
@@ -959,6 +1015,15 @@ const ui = new Ui({
     sound.tap();
   },
   makeBread: cook,
+  makeIce: serveIce,
+  flavour: (id, down) => {
+    if (down) sound.tap();
+    parlor.pick(id, down);
+  },
+  treat: (id) => {
+    if (id && id !== 'sauce') tick();
+    parlor.treat(id);
+  },
   wash,
   groom,
   look: (what) => {
@@ -1030,6 +1095,7 @@ const ui = new Ui({
     hint();
   },
   restart: () => {
+    if (mode === 'parlor') return parlor.fresh();
     kitchen.fresh();
     covered = 0;
     kitchen.tool = { kind: 'finger' };
@@ -1132,6 +1198,7 @@ canvas.addEventListener('pointerdown', (e) => {
     if (pointers.size === 1) kitchen.down(ndc(e.clientX, e.clientY));
     return;
   }
+  if (mode === 'parlor') return parlor.hold(true);
   if (mode === 'wash' || mode === 'groom') {
     if (pointers.size > 1) {
       // A second finger: this is about turning, not washing.
@@ -1164,6 +1231,7 @@ canvas.addEventListener('pointermove', (e) => {
     if (pointers.size === 1) for (const c of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) kitchen.move(ndc(c.clientX, c.clientY));
     return;
   }
+  if (mode === 'parlor') return parlor.turn(dx);
   if (turning) return turnHorse(dx / pointers.size);
   if (mode === 'wash') {
     if (washing?.at) washing.at = { x: e.clientX, y: e.clientY - LIFT };
@@ -1211,6 +1279,7 @@ const release = (e: PointerEvent): void => {
     hint();
     return;
   }
+  if (mode === 'parlor') return parlor.hold(pointers.size > 0);
   if (turning) {
     if (!pointers.size) turning = false;
     return;
@@ -1248,6 +1317,7 @@ function resize(): void {
   camera.updateProjectionMatrix();
   bits.scale.value = (h * renderer.getPixelRatio()) / (2 * Math.tan((camera.fov * Math.PI) / 360));
   if (mode === 'kitchen') kitchen.resize(w, h, ui.freeSpace());
+  if (mode === 'parlor') parlor.resize(w, h, ui.freeSpace());
 }
 addEventListener('resize', resize);
 
@@ -1284,8 +1354,12 @@ function aim(dt: number): void {
     // Looking down over the plate, as in the kitchen: that's where a rugbrødsmad looks its best.
     want.copy(meadow.stump).add(new THREE.Vector3(-0.28, 0.12, 0.06));
     dist = 4.5 * wide;
-    pitch = 0.92;
+    pitch = meal.ice ? 0.3 : 0.92;
     yaw = 0.3;
+    if (meal.ice) {
+      want.y += 0.42;
+      dist *= 1.12;
+    }
   } else if (selected) {
     const h = horses.get(selected)!;
     // Above the card: aim lower than the horse's middle.
@@ -1310,6 +1384,7 @@ function aim(dt: number): void {
 
 function step(dt: number): void {
   clock.value += dt;
+  if (mode === 'parlor') return parlorStep(dt);
   if (mode === 'kitchen') {
     kitchen.update(dt);
     spread += dt;
@@ -1330,7 +1405,7 @@ function step(dt: number): void {
   groomStep(dt);
   sleepStep(dt);
   if (washing?.horse.activity === 'shake') for (let i = 0; i < 3; i++) shakeDrops(washing.horse);
-  meal?.bread.update(dt);
+  meal?.food.update(dt);
   meadow.update(dt);
   for (let i = rainbows.length - 1; i >= 0; i--) {
     if (!rainbows[i]!.update(dt)) rainbows.splice(i, 1)[0]!.dispose();
@@ -1359,14 +1434,14 @@ function step(dt: number): void {
   } else ui.bubble(null);
   view();
 }
-const draw = (): void => (mode === 'kitchen' ? renderer.render(kitchen.scene, kitchen.camera) : renderer.render(farm, camera));
+const draw = (): void => (mode === 'kitchen' ? renderer.render(kitchen.scene, kitchen.camera) : mode === 'parlor' ? renderer.render(parlor.scene, parlor.camera) : renderer.render(farm, camera));
 
 /** Android's back button: one step back, and out of the app from the meadow. */
 if (isNativeApp()) {
   void import('@capacitor/app').then(({ App }) =>
     App.addListener('backButton', () => {
       if (ui.settingsOpen) ui.closeSettings();
-      else if (mode === 'kitchen') leaveKitchen();
+      else if (mode === 'kitchen' || mode === 'parlor') leaveKitchen();
       else if (mode === 'wash') endWash();
       else if (mode === 'groom') endGroom();
       else if (mode === 'sleep') endSleep();
@@ -1403,6 +1478,8 @@ renderer.setAnimationLoop((now: number) => {
 document.body.classList.remove('loading');
 // Only a build that really got this far counts as working; otherwise the updater rolls back.
 markAppReady();
+// Have both kitchens ready before anybody opens the door.
+void renderer.compileAsync(kitchen.scene, kitchen.camera).then(() => renderer.compileAsync(parlor.scene, parlor.camera));
 void look();
 // Back from the pocket: anything new since? (Not in the middle of an update.)
 let looked = Date.now();
@@ -1412,4 +1489,4 @@ document.addEventListener('visibilitychange', () => {
   void look();
 });
 
-if (import.meta.env.DEV) Object.assign(window, { game: { farm, step, draw, horses, save, kitchen, cook, serve, askJump, rainbowJump, ui, orbit, bits, camera, renderer, wash, washing: () => washing, groom, grooming: () => grooming, bedtime, sleeping: () => sleeping, getMuddy, select: (id: string | null) => (selected = id), pause: () => renderer.setAnimationLoop(null), hint, state: () => ({ mode, selected, meal: !!meal, covered }) } });
+if (import.meta.env.DEV) Object.assign(window, { game: { farm, step, draw, horses, save, kitchen, parlor, serveIce, cook, serve, askJump, rainbowJump, ui, orbit, bits, camera, renderer, wash, washing: () => washing, groom, grooming: () => grooming, bedtime, sleeping: () => sleeping, getMuddy, select: (id: string | null) => (selected = id), pause: () => renderer.setAnimationLoop(null), hint, state: () => ({ mode, selected, meal: !!meal, covered }) } });

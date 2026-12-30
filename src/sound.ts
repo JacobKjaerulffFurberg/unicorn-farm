@@ -72,9 +72,35 @@ function hose(run: boolean, hit = true): void {
   }
   hoseGain.gain.setTargetAtTime(run ? (hit ? 0.17 : 0.08) : 0, ctx.currentTime, 0.05);
 }
+let machineGain: GainNode | null = null, machineTone: BiquadFilterNode | null = null;
+/** The softice machine: a low purr, and something soft coming out of it. */
+function machine(run: 'ice' | 'sauce' | null): void {
+  if (!ctx || !out || !noise) return;
+  if (!machineGain) {
+    if (!run) return;
+    const s = ctx.createBufferSource(), o = ctx.createOscillator(), low = ctx.createGain();
+    machineTone = ctx.createBiquadFilter();
+    s.buffer = noise;
+    s.loop = true;
+    machineTone.type = 'lowpass';
+    machineTone.Q.value = 3;
+    o.type = 'triangle';
+    o.frequency.value = 82;
+    low.gain.value = 0.35;
+    machineGain = ctx.createGain();
+    machineGain.gain.value = 0;
+    s.connect(machineTone).connect(machineGain).connect(out);
+    o.connect(low).connect(machineGain);
+    s.start();
+    o.start();
+  }
+  if (run) machineTone!.frequency.setTargetAtTime(run === 'ice' ? 420 : 900, ctx.currentTime, 0.05);
+  machineGain.gain.setTargetAtTime(run === 'ice' ? 0.2 : run ? 0.07 : 0, ctx.currentTime, 0.06);
+}
 let squishAt = 0, brushAt = 0, note = 0;
 export const sound = {
   hose,
+  machine,
   shake: (): void => { for (let i = 0; i < 9; i++) hiss(i * 0.105, 0.08, 0.16, 1100 + (i % 2) * 500, 1.2); },
   rainbow: (seconds: number): void => PENTA.forEach((f, i) => bell(f, (i / PENTA.length) * seconds, 0.13)),
   star: (): void => { bell(1318.5, 0, 0.12); bell(1975.5, 0.08, 0.1); },

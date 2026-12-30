@@ -3,14 +3,15 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { D, inside, SpreadSim, W, type RGB } from './sim';
 import { spreadById, type SpreadId } from './spreads';
+import { SNACK_LOOK, SNACKS, snackGeometry, type SnackId } from './snacks';
 import { Body, Topple } from './topple';
 
 export const TOP = 0.15;
-export type ToppingId = 'cucumber' | 'radish' | 'cress' | 'flower' | 'stars';
+export type ToppingId = 'cucumber' | 'radish' | 'cress' | 'flower' | 'stars' | SnackId;
 
 const MAX_BITES = 10;
 /** Radius and half the thickness each topping has when it falls. */
-const SIZE: Record<ToppingId, [number, number]> = { cucumber: [0.17, 0.012], radish: [0.115, 0.012], cress: [0.05, 0.007], flower: [0.085, 0.007], stars: [0.046, 0.009] };
+const SIZE: Record<ToppingId, [number, number]> = { cucumber: [0.17, 0.012], radish: [0.115, 0.012], cress: [0.05, 0.007], flower: [0.085, 0.007], stars: [0.046, 0.009], raspberry: [0.056, 0.046], blueberry: [0.044, 0.04], strawberry: [0.095, 0.013], banana: [0.092, 0.015], chocolate: [0.13, 0.016] };
 /** These come by the pinch. */
 export const HANDFUL: Partial<Record<ToppingId, number>> = { stars: 6, cress: 8 };
 const rand = (a: number, b: number): number => a + Math.random() * (b - a);
@@ -406,7 +407,10 @@ export function makeTopping(id: ToppingId, bites: Bites = FREE): THREE.Object3D 
     g.add(mesh);
     return mesh;
   };
-  if (id === 'cucumber' || id === 'radish') {
+  if ((SNACKS as string[]).includes(id)) {
+    const snack = id as SnackId;
+    add(snackGeometry(snack), mat({ vertexColors: true, ...SNACK_LOOK[snack] }));
+  } else if (id === 'cucumber' || id === 'radish') {
     const r = id === 'cucumber' ? 0.17 : 0.115;
     const face = mat({ map: sliceTexture(id), roughness: 0.62, envMapIntensity: 0.35 });
     const rim = mat({ color: id === 'cucumber' ? '#357a34' : '#e03a78' });

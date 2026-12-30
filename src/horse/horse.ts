@@ -76,6 +76,8 @@ export class Horse {
   /** Where it wants to look (world), or null for straight ahead. */
   lookAt: THREE.Vector3 | null = null;
   happy = 0; // seconds of squinting with joy left
+  /** How high up the food stands: 0 a slice on the table, 1 an ice cream. */
+  treat = 0;
   onBite?: () => void;
 
   private readonly pivot = new THREE.Group();
@@ -343,8 +345,8 @@ export class Horse {
       // Bend to the bread, bite, come up a little and chew.
       const cyc = (this.t * 0.62) % 1;
       const down = smooth(0, 0.2, cyc) * (1 - smooth(0.36, 0.52, cyc));
-      a.neck = 0.42 + 0.66 * down;
-      a.head = 0.02 + 0.2 * down + (1 - down) * 0.055 * Math.sin(this.t * 17);
+      a.neck = 0.42 + (0.66 - 0.5 * this.treat) * down;
+      a.head = 0.02 + (0.2 + 0.1 * this.treat) * down + (1 - down) * 0.055 * Math.sin(this.t * 17);
       a.earLz = 0.25; a.earRz = -0.25;
       if (cyc > 0.3 && this.biteWas <= 0.3) this.onBite?.();
       this.biteWas = cyc;

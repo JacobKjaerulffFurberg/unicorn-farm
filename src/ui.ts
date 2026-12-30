@@ -3,6 +3,7 @@ import type { Breed } from './horse/breeds';
 import { SPREADS, spreadById, type SpreadId } from './kitchen/spreads';
 import type { ToppingId } from './kitchen/bread';
 import type { Held } from './kitchen/kitchen';
+import { FLAVOURS, type FlavourId, type TreatId } from './kitchen/softice';
 import type { DecorId } from './horse/decor';
 import { MAX_FUEL, PAINTS } from './state';
 
@@ -16,6 +17,7 @@ export const ICON = {
   close: svg('<path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/>'),
   rainbow: svg('<g fill="none" stroke-width="2.600" stroke-linecap="round"><path stroke="#ff6b8b" d="M2.500 18a9.500 9.500 0 0119 0"/><path stroke="#ffc940" d="M5.600 18a6.400 6.400 0 0112.800 0"/><path stroke="#5cbcf0" d="M8.700 18a3.300 3.300 0 016.600 0"/></g>'),
   bread: svg('<path fill="#7a4a2c" stroke="#3f2214" stroke-width="1.500" d="M4 7.500C4 5 6 4 12 4s8 1 8 3.500V18c0 1.500-.8 2.200-2.200 2.200H6.200C4.800 20.200 4 19.500 4 18z"/><path fill="#f0cf95" d="M6.500 9c1.200-2.500 3-1.200 5-1.800 2.500-.8 5.500-.2 5.800 2.300.3 2-.6 2.700 0 4.500.7 2.400-1.300 3.700-3.500 3.200-2-.4-2.600.6-4.500.3-2.600-.4-3-2.300-2.500-4.200.3-1.500-1-2.700-.3-4.300z"/>'),
+  ice: svg('<path fill="#e9a54f" stroke="#7d4316" stroke-width="1.400" stroke-linejoin="round" d="M7 13.500h10L12.600 22c-.3.6-.9.6-1.200 0z"/><path fill="#ff9dbb" stroke="#7d2f4c" stroke-width="1.400" stroke-linejoin="round" d="M12.500 1.500c.8 1.700 3.200 1.900 3 4.200 1.900.3 2.500 2.300 1.500 3.500 2.200.6 2.300 4.300-.2 4.300H7.200c-2.500 0-2.400-3.700-.2-4.300-1-1.700.1-3.300 1.900-3.500C8.800 3.600 11.700 3.800 12.500 1.500z"/><path fill="none" stroke="#fff" stroke-width="1.300" stroke-linecap="round" d="M9 10.800c2 .7 4.300.4 6-.4M10.300 7.300c1.200.4 2.500.2 3.500-.3"/>'),
   hose: svg('<path fill="#57b4ee" stroke="#1d6fae" stroke-width="1.500" stroke-linejoin="round" d="M12 2.800c3.500 4.700 6 7.900 6 11.300a6 6 0 01-12 0c0-3.400 2.500-6.600 6-11.300z"/><path fill="none" stroke="#fff" stroke-width="1.800" stroke-linecap="round" d="M9 14.500a3.200 3.200 0 002.300 2.700"/>'),
   redo: svg('<path fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" d="M5 12a7 7 0 107-7H7.500M10.500 1.800L7.300 5l3.200 3.200"/>'),
 };
@@ -37,12 +39,34 @@ const TOPPINGS: { id: ToppingId; name: string; art: string }[] = [
   { id: 'stars', name: 'Stars', art: '<g stroke-linejoin="round" stroke-width="2"><path fill="#ff7fa8" stroke="#ff7fa8" d="M11 4l1.700 3.600 4 .5-3 2.700.8 4L11 12.900l-3.500 1.900.8-4-3-2.700 4-.5z"/><path fill="#ffc83a" stroke="#ffc83a" d="M22 11l1.500 3.200 3.500.4-2.600 2.400.7 3.500L22 18.800l-3.100 1.700.7-3.500-2.600-2.400 3.500-.4z"/><path fill="#6fbcf2" stroke="#6fbcf2" d="M11.500 19l1.300 2.700 3 .4-2.200 2 .6 3-2.700-1.500L8.800 27l.6-3-2.200-2 3-.4z"/></g>' },
 ];
 
+const SNACK_ART: { id: ToppingId; name: string; art: string }[] = [
+  { id: 'raspberry', name: 'Raspberry', art: `<path fill="#a30d3a" d="M16 29C9 26 4.500 18 7 12c3-5 15-5 18 0 2.500 6-2 14-9 17z"/><g fill="#ee3b6d" stroke="#a81541" stroke-width=".8">${[[10.500, 13], [16, 11.500], [21.500, 13], [8.800, 17.500], [13.300, 17], [18.700, 17], [23.200, 17.500], [11, 21.500], [16, 21.500], [21, 21.500], [13.500, 25.300], [18.500, 25.300]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.900"/>`).join('')}</g><path fill="#5fae45" stroke="#2f7a2c" stroke-width="1" stroke-linejoin="round" d="M16 10L9 8l4-1-1-4 4 3 4-3-1 4 4 1z"/>` },
+  { id: 'blueberry', name: 'Blueberry', art: '<g stroke="#27306e" stroke-width="1.300"><circle cx="11" cy="19" r="8.500" fill="#5b6fc0"/><circle cx="22" cy="13" r="7.500" fill="#7688d4"/></g><path fill="#27306e" d="M11 13.500l1.500 2.500 2.800.3-1.900 2 .6 2.800-3-1.200-2.700 1.200.5-2.800-2-2 2.800-.3zM22 8.500l1.200 2 2.300.3-1.600 1.600.4 2.300-2.300-1-2.200 1 .4-2.300-1.600-1.600 2.300-.3z"/>' },
+  { id: 'strawberry', name: 'Strawberry', art: '<path fill="#e6294a" stroke="#ad1534" stroke-width="1.200" d="M16 30C9 27 3.500 17 6 11.500 9 6.500 23 6.500 26 11.500 28.500 17 23 27 16 30z"/><path fill="#ff9a9c" d="M16 26.500C11 24 7 17 8.800 13c2.200-3.500 12.200-3.500 14.400 0C25 17 21 24 16 26.500z"/><path fill="#ffe9e2" d="M16 22.500c-2.500-2-4-5.500-3-7.300 1-1.500 5-1.500 6 0 1 1.800-.5 5.300-3 7.300z"/><path fill="#5fae45" d="M16 9.500L8 7l5-1 .5-3.500L16 5l2.500-2.500L19 6l5 1z"/>' },
+  { id: 'banana', name: 'Banana', art: '<circle cx="16" cy="16" r="12.500" fill="#f1d27b" stroke="#c9a03f" stroke-width="1.300"/><circle cx="16" cy="16" r="9.800" fill="#fff4cd"/><g fill="#8a5a2c"><ellipse cx="16" cy="11.800" rx="1.200" ry="2.200"/><ellipse cx="16" cy="11.800" rx="1.200" ry="2.200" transform="rotate(120 16 16)"/><ellipse cx="16" cy="11.800" rx="1.200" ry="2.200" transform="rotate(240 16 16)"/></g>' },
+  { id: 'chocolate', name: 'Chocolate', art: '<g transform="rotate(-8 16 16)"><rect x="3" y="7" width="26" height="18" rx="2" fill="#5a2d18"/><g fill="#8b5030">${0}</g></g>'.replace('${0}', [0, 1, 2].flatMap((i) => [0, 1].map((k) => `<rect x="${5 + i * 7.700}" y="${9 + k * 7.500}" width="6.500" height="6.300" rx="1"/>`)).join('')) },
+];
+const TREATS: { id: TreatId; name: string; art: string }[] = [
+  { id: 'sauce', name: 'Sauce', art: '<path fill="#5e2f1a" stroke="#351608" stroke-width="1.300" stroke-linejoin="round" d="M13.500 8h5l1 4c3 1.500 4 3.500 4 6v9c0 2-1 3-3 3h-9c-2 0-3-1-3-3v-9c0-2.500 1-4.500 4-6z"/><path fill="#ffcf73" stroke="#a4620f" stroke-width="1.200" stroke-linejoin="round" d="M15 1.500h2l1.500 6.500h-5z"/><path fill="#ffe9bf" d="M16 25.500c-4.500-3-3.500-6.500-1.400-6.400.8.1 1.200.600 1.400 1.200.2-.6.600-1.100 1.400-1.200 2.100-.1 3.100 3.400-1.400 6.400z"/>' },
+  { id: 'sprinkles', name: 'Sprinkles', art: `<g stroke-width="3.400" stroke-linecap="round">${[['#ff4f8b', 6, 9, 10, 6], ['#ffc01f', 15, 5, 19, 8], ['#3fa9f5', 24, 7, 26, 12], ['#3fc98a', 5, 17, 9, 19], ['#9466ea', 14, 14, 18, 13], ['#ff8a3d', 22, 18, 27, 18], ['#ff4f8b', 14, 21, 17, 24], ['#3fa9f5', 7, 26, 10, 23], ['#ffc01f', 21, 27, 25, 24]].map(([c, a, b, x, y]) => `<path stroke="${c}" d="M${a} ${b}L${x} ${y}"/>`).join('')}</g>` },
+  { id: 'stars', name: 'Stars', art: '' },
+  { id: 'raspberry', name: 'Berry', art: '' },
+  { id: 'fluff', name: 'Flødebolle', art: '<path fill="#5a2d18" stroke="#351608" stroke-width="1.300" d="M5 25C5 11 9 4 16 4s11 7 11 21z"/><path fill="#e9b268" stroke="#a4620f" stroke-width="1.200" d="M3.500 24.500h25c.6 3-1 4.500-3 4.500h-19c-2 0-3.600-1.500-3-4.500z"/><path fill="none" stroke="#a9694a" stroke-width="2.200" stroke-linecap="round" d="M9.500 18c.3-4 1.500-7 3.500-9"/><g stroke="#fff" stroke-width="1.700" stroke-linecap="round"><path d="M16 6.500l2 .5M19.500 9.500l1.500 1M15 10l1.700-.6M18.500 13l2-.3"/></g>' },
+  { id: 'wafer', name: 'Wafer', art: '<g transform="rotate(28 16 16)"><rect x="11.500" y="1.500" width="9" height="29" rx="3" fill="#f0c077" stroke="#a4620f" stroke-width="1.300"/><g stroke="#6b3a1f" stroke-width="3"><path d="M12 9l8-4M12 16.500l8-4M12 24l8-4"/></g></g>' },
+];
+TREATS[2]!.art = `<circle cx="8" cy="24" r="4" fill="#3fc98a"/><circle cx="25" cy="8" r="4" fill="#9466ea"/><circle cx="24.500" cy="25" r="3.400" fill="#ff8a3d"/>${TOPPINGS.find((t) => t.id === 'stars')!.art.replace(/<path fill="#6fbcf2".*?\/>/, '')}`;
+TREATS[3]!.art = SNACK_ART[0]!.art;
+
 const art32 = (list: { id: string; art: string }[], id: string): string => svg(list.find((x) => x.id === id)!.art, 32);
 const DREAM_ART: [string, string][] = [['bread', ICON.bread], ['rainbow', ICON.rainbow], ['star', art32(LOOKS, 'star')], ['cucumber', art32(TOPPINGS, 'cucumber')], ['bow', art32(LOOKS, 'bow')], ['daisy', art32(LOOKS, 'daisy')]];
 
 export interface UiEvents {
   select(id: string | null): void;
   makeBread(id: string): void;
+  makeIce(id: string): void;
+  /** A flavour or topping button goes down (true) or up. */
+  flavour(id: FlavourId, on: boolean): void;
+  treat(id: TreatId | null): void;
   jump(): void;
   wash(id: string): void;
   groom(id: string): void;
@@ -102,8 +126,24 @@ export class Ui {
           <button data-do="finger" class="tool on"><i>${svg('<path fill="#f0cf95" d="M3 24c-1-4 3-5 6-6s6-4 11-3 9 4 9 8-5 6-12 6-13-1-14-5z"/><path fill="#f7c9a4" stroke="#8a4a2c" stroke-width="1.700" stroke-linejoin="round" d="M12.500 22.500c-2.300-1.200-2.700-3.600-1.500-5.800l7-13c1.200-2 9 1.500 7.700 4.300l-6.500 12.700c-1.200 2.200-4 3-6.700 1.800z"/><path fill="#ffe9dc" stroke="#8a4a2c" stroke-width="1.100" d="M12.200 18.200l2-3.600c.9-1.300 4 .3 3.400 1.800l-1.800 3.700c-.9 1.500-4.300-.200-3.600-1.900z"/>', 32)}</i><span>Spread</span></button>
           ${TOPPINGS.map((t) => `<button data-topping="${t.id}" class="tool"><i>${svg(t.art, 32)}</i><span>${t.name}</span></button>`).join('')}
         </div>
+        <div class="tray toppings snacks" role="group" aria-label="Snacks">
+          ${SNACK_ART.map((t) => `<button data-topping="${t.id}" class="tool"><i>${svg(t.art, 32)}</i><span>${t.name}</span></button>`).join('')}
+        </div>
         <div class="row">
           <button class="quiet" data-do="restart">${ICON.redo}Start over</button>
+          <button class="main" data-do="serve">Serve</button>
+        </div>
+      </section>
+      <section class="parlor" hidden>
+        <p class="hint"></p>
+        <div class="tray flavours" role="group" aria-label="Flavours">
+          ${FLAVOURS.map((f) => `<button data-flavour="${f.id}"><i class="${f.id}" style="--c:${f.color}"></i><span>${f.name}</span></button>`).join('')}
+        </div>
+        <div class="tray toppings treats" role="group" aria-label="On top">
+          ${TREATS.map((t) => `<button data-treat="${t.id}"><i>${svg(t.art, 32)}</i><span>${t.name}</span></button>`).join('')}
+        </div>
+        <div class="row">
+          <button class="quiet" data-do="restart">${ICON.redo}New cone</button>
           <button class="main" data-do="serve">Serve</button>
         </div>
       </section>
@@ -156,6 +196,28 @@ export class Ui {
     };
     kitchen.addEventListener('pointerup', end);
     kitchen.addEventListener('pointercancel', end);
+    // Ice cream comes for as long as you hold the button.
+    const parlor = this.q('.parlor');
+    let held: { b: HTMLElement; id: number } | null = null;
+    parlor.addEventListener('pointerdown', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-flavour], [data-treat]');
+      if (!b || held) return;
+      held = { b, id: e.pointerId };
+      b.classList.add('down');
+      try { b.setPointerCapture(e.pointerId); } catch { /* already gone */ }
+      if (b.dataset.flavour) on.flavour(b.dataset.flavour as FlavourId, true);
+      else on.treat(b.dataset.treat as TreatId);
+    });
+    const letGo = (e: PointerEvent): void => {
+      if (!held || e.pointerId !== held.id) return;
+      held.b.classList.remove('down');
+      if (held.b.dataset.flavour) on.flavour(held.b.dataset.flavour as FlavourId, false);
+      else on.treat(null);
+      held = null;
+    };
+    parlor.addEventListener('pointerup', letGo);
+    parlor.addEventListener('pointercancel', letGo);
+    parlor.addEventListener('contextmenu', (e) => e.preventDefault());
     const groom = this.q('.groom');
     let carry: { x: number; y: number; out: boolean; id: number } | null = null;
     groom.addEventListener('pointerdown', (e) => {
@@ -192,6 +254,15 @@ export class Ui {
       else if (topping) on.topping(topping as ToppingId);
       else if (action === 'select') on.select(id ?? null);
       else if (action === 'makeBread') on.makeBread(id!);
+      else if (action === 'makeIce') on.makeIce(id!);
+      else if (b.dataset.flavour || b.dataset.treat) {
+        // From a keyboard: one squirt per press.
+        if (e.detail > 0) return;
+        const { flavour, treat } = b.dataset;
+        if (flavour) on.flavour(flavour as FlavourId, true);
+        else on.treat(treat as TreatId);
+        setTimeout(() => (flavour ? on.flavour(flavour as FlavourId, false) : on.treat(null)), 600);
+      }
       else if (action === 'wash') on.wash(id!);
       else if (action === 'groom') on.groom(id!);
       else if (action === 'sleep') on.sleep(id!);
@@ -239,8 +310,9 @@ export class Ui {
           <p>${chosen.breed.kind}. <span class="loves"><i style="--c:${spreadById(chosen.breed.loves).color}"></i>Loves ${spreadById(chosen.breed.loves).name.toLowerCase()}</span></p>
           <div class="pips" aria-label="${chosen.fuel} rainbows left">${pips(chosen.fuel)}</div>
           <div class="acts">
-            <button class="act big" data-do="jump" ${v.busy ? 'disabled' : ''}>${ICON.rainbow}Jump</button>
-            <button class="act big feed" data-do="makeBread" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${ICON.bread}Rugbrød</button>
+            <button class="act" data-do="jump" ${v.busy ? 'disabled' : ''}>${ICON.rainbow}Jump</button>
+            <button class="act feed" data-do="makeBread" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${ICON.bread}Rugbrød</button>
+            <button class="act sweet" data-do="makeIce" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${ICON.ice}Softice</button>
             <button class="act${chosen.muddy ? ' wants' : ''}" data-do="wash" data-id="${chosen.breed.id}" ${v.busy || !chosen.muddy ? 'disabled' : ''}>${ICON.hose}${chosen.muddy ? 'Hose' : 'Clean'}</button>
             <button class="act${chosen.tangled ? ' wants' : ''}" data-do="groom" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${svg(BRUSH, 32)}${chosen.tangled ? 'Brush' : 'Style'}</button>
             <button class="act" data-do="sleep" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${svg(MOON, 32)}Bedtime</button>
@@ -249,7 +321,8 @@ export class Ui {
       : `<div class="faces">${v.horses.map(face).join('')}${next}</div>
          <div class="row">
            ${dirty ? `<button class="quiet" data-do="wash" data-id="${dirty.breed.id}" ${v.busy ? 'disabled' : ''}>${ICON.hose}Hose ${dirty.breed.name}</button>` : wild ? `<button class="quiet" data-do="groom" data-id="${wild.breed.id}" ${v.busy ? 'disabled' : ''}>${svg(BRUSH, 32)}Brush ${wild.breed.name}</button>` : ''}
-           <button class="main" data-do="makeBread" data-id="${v.hungriest.id}" ${v.busy ? 'disabled' : ''}>${ICON.bread}${dirty || wild ? `Feed ${v.hungriest.name}` : `Make rugbrød for ${v.hungriest.name}`}</button>
+           <button class="main" data-do="makeBread" data-id="${v.hungriest.id}" ${v.busy ? 'disabled' : ''}>${ICON.bread}${dirty || wild ? `Feed ${v.hungriest.name}` : `Rugbrød for ${v.hungriest.name}`}</button>
+           <button class="quiet cone" data-do="makeIce" data-id="${v.hungriest.id}" aria-label="Softice for ${v.hungriest.name}" ${v.busy ? 'disabled' : ''}>${ICON.ice}</button>
          </div>`;
   }
 
@@ -258,6 +331,23 @@ export class Ui {
     this.q('.kitchen').hidden = !open;
     this.q('.farm').hidden = open;
     if (open && breed) this.q('.kitchen .main').textContent = `Serve ${breed.name}`;
+  }
+  parlor(open: boolean, breed?: Breed): void {
+    this.root.classList.toggle('cooking', open);
+    this.q('.parlor').hidden = !open;
+    this.q('.farm').hidden = open;
+    if (open && breed) this.q('.parlor .main').textContent = `Serve ${breed.name}`;
+  }
+  /** What can be used now: more ice cream, toppings, the serve button. */
+  icing(flavour: FlavourId, pour: boolean, enough: boolean, text: string): void {
+    for (const b of this.root.querySelectorAll<HTMLButtonElement>('[data-flavour]')) {
+      b.classList.toggle('on', b.dataset.flavour === flavour);
+      b.classList.toggle('off', !pour);
+    }
+    for (const b of this.root.querySelectorAll<HTMLButtonElement>('[data-treat]')) b.classList.toggle('off', !enough);
+    this.q<HTMLButtonElement>('.parlor .main').disabled = !enough;
+    const h = this.q('.parlor .hint');
+    if (h.textContent !== text) h.textContent = text;
   }
   washing(open: boolean): void {
     this.root.classList.toggle('washing', open);
@@ -323,7 +413,7 @@ export class Ui {
   }
   /** The part of the screen the kitchen can use, in px from the top. */
   freeSpace(): [number, number] {
-    return [this.q('.top').getBoundingClientRect().bottom + 6, this.q('.kitchen').getBoundingClientRect().top - 4];
+    return [this.q('.top').getBoundingClientRect().bottom + 6, this.q(this.q('.parlor').hidden ? '.kitchen' : '.parlor').getBoundingClientRect().top - 4];
   }
   hint(text: string): void {
     const h = this.q('.hint');

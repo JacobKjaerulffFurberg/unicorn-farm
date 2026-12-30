@@ -74,4 +74,10 @@ export function taste(m: Meal, b: Pick<Breed, 'loves'>): { points: 1 | 2 | 3; lo
   const loved = most === b.loves;
   return { points, loved, fuel: points + (loved ? 1 : 0) };
 }
+export const LOTS = 4;
+/** An ice cream: a tall one and a few kinds of topping. With lots on it, it's anybody's favourite. */
+export function tasteIce(poured: number, kinds: number): ReturnType<typeof taste> {
+  const points = (1 + (poured > 0.8 ? 1 : 0) + (kinds >= 2 ? 1 : 0)) as 1 | 2 | 3, loved = kinds >= LOTS;
+  return { points, loved, fuel: points + (loved ? 1 : 0) };
+}
 export const nextFriend = (s: Save): Breed | undefined => BREEDS.find((b) => !s.owned.includes(b.id));
