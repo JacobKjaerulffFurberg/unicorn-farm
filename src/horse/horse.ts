@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { BONE_NAMES, BONES, buildBody, normalAt, sdf, type BoneName, type V3 } from './body';
 import type { Breed } from './breeds';
-import { buildFace, Wings, type Face } from './details';
+import { buildFace, type Face } from './details';
 import { Hair } from './hair';
 import { coatMaterial } from './materials';
 import { Mouth } from './mouth';
+import { Wings } from './wings';
 
 let shared: THREE.BufferGeometry | null = null;
 const sharedBody = (): THREE.BufferGeometry => (shared ??= buildBody());
@@ -510,7 +511,7 @@ export class Horse {
     this.pivot.position.set(0, mid - Math.cos(pi) * mid, -Math.sin(pi) * mid);
     if (this.wings) {
       this.wingOpen = damp(this.wingOpen, wantOpen, 10, dt);
-      this.wings.pose(this.wingOpen, r2(this.rot, 'flap', flap, 18, dt));
+      this.wings.pose(this.wingOpen, r2(this.rot, 'flap', flap, 18, dt), dt);
     }
     this.root.updateMatrixWorld(true);
     if (this.mouthful) {
