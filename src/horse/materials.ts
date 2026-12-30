@@ -93,6 +93,8 @@ export function coatMaterial({ rim = '#ffffff', rimPower = 2.6, rimStrength = 0.
           float d = length(fract(q) - 0.25 - h * 0.5);
           float tw = 0.65 + 0.35 * sin(uTime * (1.0 + h.x * 2.5) + h.y * 40.0);
           float on = ${mud ? '(1.0 - mudOn) * ' : ''}step(0.62, h.z) * smoothstep(0.35, 1.0, vRest.y);
+          // None on the muzzle: under a smile they look like teeth.
+          on *= smoothstep(0.24, 0.34, distance(vRest, vec3(0.0, 1.56, 1.18)));
           outgoingLight += uStars * on * tw * (smoothstep(0.16, 0.05, d) * 0.95 + smoothstep(0.42, 0.0, d) * 0.14);
         }`
             : ''
