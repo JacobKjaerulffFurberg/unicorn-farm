@@ -88,6 +88,8 @@ export interface Face {
   happy: THREE.Object3D[];
   /** Closed: blinking, or asleep. */
   shut: THREE.Object3D[];
+  /** The painted smile, out of the way when the mouth opens. */
+  smile?: THREE.Object3D;
 }
 
 /** Everything on the head, in resting-pose coordinates (the caller moves it into the head bone). */
@@ -154,7 +156,8 @@ export function buildFace(breed: Breed, into: THREE.Group): Face {
     const p = onSurface([0, 1.6, 1.1], [x * 0.95, -0.62 + 0.42 * x * x + 0.05 * Math.cos(x * 6), 1]);
     return p;
   });
-  into.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(smile), 24, 0.0065, 6), new THREE.MeshStandardMaterial({ color: new THREE.Color(breed.muzzle).multiplyScalar(0.45), roughness: 0.9 })));
+  face.smile = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(smile), 24, 0.0065, 6), new THREE.MeshStandardMaterial({ color: new THREE.Color(breed.muzzle).multiplyScalar(0.45), roughness: 0.9 }));
+  into.add(face.smile);
   if (breed.horn) into.add(buildHorn(breed.horn));
   return face;
 }

@@ -116,8 +116,8 @@ dialog .round { position: absolute; right: 14px; top: 14px; background: var(--pa
 @media (max-height: 640px) { .kitchen .hint, .parlor .hint { display: none; } .kitchen, .parlor { gap: 7px; } .kitchen .toppings span { display: none; } .main, .quiet { min-height: 48px; } .spreads i { height: 30px; } }
 @media (prefers-reduced-motion: reduce) { .face.next.ready { animation: none; } .wipe { transition-duration: 0.01s; } }
 .groom .looks button { flex: 1; }
-.acts { display: grid; grid-template-columns: repeat(6, 1fr); gap: 11px 9px; }
-.act { grid-column: span 2; min-height: 64px; font-size: 15px; }
+.acts { display: grid; grid-template-columns: repeat(12, 1fr); gap: 11px 9px; }
+.act { grid-column: span 3; min-height: 64px; font-size: 15px; }
 .act.big { grid-column: span 3; flex-direction: row; min-height: 50px; gap: 9px; font-size: 17px; padding: 5px 8px 1px; }
 .act.big svg { margin-top: -4px; width: 28px; height: 28px; }
 .paints { width: min(100%, 360px); padding: 5px 8px; touch-action: none; }
@@ -164,3 +164,4 @@ dialog .round { position: absolute; right: 14px; top: 14px; background: var(--pa
 .farm .row .main { white-space: nowrap; padding-inline: 8px; gap: 7px; }
 .farm .row .quiet { padding-inline: 14px; }
 .treats button, .snacks button { font-size: 12px; }
+.act:nth-child(-n+3) { grid-column: span 4; }

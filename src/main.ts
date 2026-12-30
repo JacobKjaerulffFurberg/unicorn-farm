@@ -10,11 +10,11 @@ import { Kitchen } from './kitchen/kitchen';
 import { Parlor } from './kitchen/parlor';
 import { load, MAX_FUEL, PAINTS, nextFriend, store, taste, tasteIce, type Meal } from './state';
 import { setSound, sound, unlock } from './sound';
-import { createRenderer, softEnvironment } from './stage';
+import { createRenderer, MAX_RATIO, shopEnvironment, softEnvironment } from './stage';
 import { Ui, type LookTool } from './ui';
 import { Blanket, Dream, DREAMS } from './world/bedtime';
 import { Particles, Rainbow } from './world/fx';
-import { Brush, PolishBrush } from './world/brush';
+import { Brush, PolishBrush, Toothbrush } from './world/brush';
 import { Hose } from './world/hose';
 import { Meadow } from './world/meadow';
 import { Prints } from './world/prints';
@@ -56,7 +56,7 @@ function portraits(): Record<string, string> {
     out[b.id] = canvas.toDataURL('image/png');
     h.dispose();
   }
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.setPixelRatio(Math.min(MAX_RATIO, window.devicePixelRatio || 1));
   return out;
 }
 
@@ -74,16 +74,18 @@ const rest = new Map<string, number>(); // seconds until each horse thinks of so
 const RAINBOW = ['#ff7fa8', '#ffb35a', '#ffe15e', '#8fe39a', '#7cc8f8', '#b99bf5'];
 const tangleOf = (id: string): number => save.tangle[id] ?? 0;
 const TANGLED = 0.3;
+const teethOf = (id: string): number => save.teeth[id] ?? 0;
+const PLAQUE = 0.55;
 const mudOf = (id: string): number => save.mud[id] ?? 0;
 const MUDDY = 0.22;
 const fuelOf = (id: string): number => save.fuel[id] ?? 0;
 
 let selected: string | null = null;
-let mode: 'farm' | 'kitchen' | 'parlor' | 'wash' | 'groom' | 'sleep' = 'farm';
+let mode: 'farm' | 'kitchen' | 'parlor' | 'wash' | 'groom' | 'sleep' | 'teeth' = 'farm';
 let cookingFor: Breed = BREEDS[0]!;
 /** Anything a horse can eat off the stump. */
 interface Food { group: THREE.Group; update(dt: number): void; bite(total: number): number; dispose(): void }
-let meal: { horse: Horse; food: Food; ice: boolean; score: ReturnType<typeof taste>; bites: number; eating: boolean } | null = null;
+let meal: { horse: Horse; food: Food; ice: boolean; size: number; score: ReturnType<typeof taste>; bites: number; eating: boolean } | null = null;
 let switching = false;
 let watch: { at: THREE.Vector3; until: number } | null = null; // the camera follows a jump
 let bubble: { horse: Horse; text: string; until: number } | null = null;
@@ -123,7 +125,7 @@ function moveIn(b: Breed, i: number, entrance = false): Horse {
 save.owned.forEach((id, i) => moveIn(breedById(id), i));
 
 function view(): void {
-  const list = save.owned.map((id) => ({ breed: breedById(id), fuel: fuelOf(id), muddy: mudOf(id) > MUDDY, tangled: tangleOf(id) > TANGLED }));
+  const list = save.owned.map((id) => ({ breed: breedById(id), fuel: fuelOf(id), muddy: mudOf(id) > MUDDY, tangled: tangleOf(id) > TANGLED, plaque: teethOf(id) > PLAQUE }));
   const hungriest = list.reduce((a, b) => (b.fuel < a.fuel ? b : a)).breed;
   const next = nextFriend(save);
   ui.farm({ stars: save.stars, horses: list, ...(next ? { next } : {}), selected, hungriest, busy: !!meal || switching || !!watch, sound: save.sound });
@@ -211,7 +213,7 @@ function askJump(h: Horse): void {
 
 /** What horses do when nobody asks. */
 function daydream(h: Horse, dt: number): void {
-  if (h.busy || still(h) || mode === 'sleep') return;
+  if (h.busy || still(h) || mode === 'sleep' || mode === 'teeth') return;
   const id = h.breed.id;
   const left = (rest.get(id) ?? 0) - dt;
   rest.set(id, left);
@@ -292,7 +294,7 @@ function hint(): void {
   else ui.hint('Drag your finger to spread it');
 }
 function cook(id: string): void {
-  if (switching || meal || washing || grooming || sleeping) return;
+  if (switching || meal || washing || grooming || sleeping || teething) return;
   switching = true;
   cookingFor = breedById(id);
   unlock();
@@ -310,8 +312,121 @@ function cook(id: string): void {
     switching = false;
   });
 }
+// ---------------------------------------------------------------- teeth
+const toothbrush = new Toothbrush(farm);
+let teething: { horse: Horse; start: number; at: { x: number; y: number } | null; was: THREE.Vector3 | null; paste: number; rubbed: number; done: number } | null = null;
+function brushTeeth(id: string): void {
+  const h = horses.get(id);
+  if (!h || mode !== 'farm' || switching || meal || washing || grooming || sleeping || teething || watch) return;
+  unlock();
+  switching = true;
+  void ui.wipe(() => {
+    switching = false;
+    mode = 'teeth';
+    selected = watch = bubble = null;
+    orbit.yaw = 0;
+    orbit.pitch = 0.05;
+    orbit.zoom = 1;
+    h.stop();
+    h.lookAt = null;
+    h.place(WASH_AT.x, WASH_AT.z, 0.16);
+    h.activity = 'teeth';
+    let i = 0;
+    for (const o of horses.values()) if (o !== h && o.position.z > -2.4 && !o.busy) o.place(-1.9 + 1.9 * i++, -3.4 - (i % 2) * 0.9, 0.3 - 0.3 * i);
+    // Always something to brush: that's what one came for.
+    h.mouth.spoil(Math.max(0.6, teethOf(id)));
+    h.mouth.grin = 1;
+    h.mouth.onBit = (at) => {
+      bits.burst('crumb', at, 3, 0.5, { colors: ['#4fa53a', '#d43f78', '#ffc01f'], size: 0.035, life: 0.7, up: 0.5, gravity: 3 });
+      sound.sprinkle();
+      tick();
+    };
+    teething = { horse: h, start: h.mouth.dirt, at: null, was: null, paste: 1, rubbed: 0, done: 0 };
+    ui.washing(true);
+    ui.clean(0, 'Brush all the teeth');
+    aim(1);
+  });
+}
+function endTeeth(): void {
+  const t = teething;
+  if (!t) return;
+  t.horse.mouth.grin = 0;
+  t.horse.mouth.rinse();
+  t.horse.activity = 'idle';
+  toothbrush.hide();
+  ui.cue(null);
+  teething = null;
+  mode = 'farm';
+  ui.washing(false);
+  rest.set(t.horse.breed.id, 3);
+  store(save);
+  hop(t.horse);
+}
+function teethStep(dt: number): void {
+  const t = teething;
+  if (!t) return;
+  const { mouth } = t.horse;
+  if (t.done) {
+    // Clean: rinse, then show them off.
+    const before = t.done;
+    t.done += dt;
+    if (t.done < 1.1) for (let i = 0; i < 4; i++) bits.emit('drop', mouth.foamAt(), new THREE.Vector3((Math.random() - 0.5) * 1.1, 0.5 + Math.random() * 0.7, 0.5 + Math.random() * 0.5), { color: i ? '#c9efff' : '#ffffff', size: 0.04, life: 0.7, gravity: 4.5 });
+    if (before < 0.35 && t.done >= 0.35) mouth.rinse();
+    if (before < 1.15 && t.done >= 1.15) {
+      mouth.glint();
+      t.horse.happy = 2.6;
+      sound.hose(false);
+      sound.friend();
+      bits.burst('star', mouth.foamAt(), 9, 0.7, { colors: ['#ffffff', '#fff3b0', '#c9efff'], size: 0.1, life: 1, up: 0.3, gravity: 0.2 });
+      addStars(2, t.horse.point('head', [0, 1.95, 1.1]));
+    }
+    if (t.done > 3.6) endTeeth();
+    return;
+  }
+  if (!t.at) {
+    toothbrush.hide();
+    t.was = null;
+    if (!t.rubbed) {
+      const p = t.horse.point('head', [0.02, 1.5, 1.28]).project(camera);
+      ui.cue('swipe', (p.x * 0.5 + 0.5) * innerWidth, (0.5 - p.y * 0.5) * innerHeight);
+    }
+    return;
+  }
+  ui.cue(null);
+  ray.setFromCamera(ndc(t.at.x, t.at.y), camera);
+  const hit = mouth.under(ray.ray, 0.07);
+  if (!hit) {
+    // Beside the teeth: the brush still follows the finger.
+    toothbrush.move(ray.ray.at(camera.position.distanceTo(t.horse.point('head', [0, 1.5, 1.28])), new THREE.Vector3()), camera, false, t.paste, dt);
+    t.was = null;
+    return;
+  }
+  const rub = t.was ? Math.min(0.75 * dt, hit.local.distanceTo(t.was)) : 0;
+  t.was = hit.local;
+  toothbrush.move(hit.at, camera, rub > 0.0008, t.paste, dt);
+  if (rub <= 0.0004) return;
+  t.rubbed += rub;
+  t.paste = Math.max(0, 1 - t.rubbed / 1.6);
+  mouth.brush(hit.local, rub);
+  for (let n = rub * 75; n > Math.random(); n--) mouth.lather(hit.local, hit.normal);
+  sound.brush(1.4);
+  tick(false, 60);
+  const left = mouth.dirt;
+  ui.clean(1 - left / t.start, left < t.start * 0.35 ? 'Nearly there' : 'Brush all the teeth');
+  if (left < 0.035) {
+    mouth.finish();
+    ui.clean(1, 'Squeaky clean!');
+    save.teeth[t.horse.breed.id] = 0;
+    store(save);
+    toothbrush.hide();
+    t.done = 0.001;
+    sound.hose(true);
+    tick(true);
+  }
+}
+
 // ---------------------------------------------------------------- softice
-const parlor = new Parlor(env);
+const parlor = new Parlor(shopEnvironment(renderer));
 parlor.onLand = (heavy) => {
   if (heavy) sound.drop(1.2);
   else sound.sprinkle();
@@ -319,7 +434,7 @@ parlor.onLand = (heavy) => {
 };
 let purring: 'ice' | 'sauce' | null = null;
 function serveIce(id: string): void {
-  if (switching || meal || washing || grooming || sleeping) return;
+  if (switching || meal || washing || grooming || sleeping || teething) return;
   switching = true;
   cookingFor = breedById(id);
   unlock();
@@ -336,7 +451,7 @@ function serveIce(id: string): void {
 }
 function iceHint(): void {
   const { ice } = parlor;
-  ui.icing(parlor.flavour, parlor.canPour, parlor.enough, !ice.poured ? 'Hold to pour' : parlor.canPour && ice.poured < 0.8 ? 'Keep holding' : ice.topped ? (ice.used.size > 2 ? 'What an ice cream!' : 'Hold a topping for more') : 'Now something on top');
+  ui.icing(parlor.flavour, parlor.canPour, parlor.enough, !ice.poured ? 'Hold to pour' : parlor.canPour && parlor.stage === 'pour' && ice.poured < 0.8 ? 'Keep holding' : parlor.stage === 'pour' ? (ice.poured < 1.15 ? 'Hold for a bigger one' : ice.poured < 2 ? 'Big! Bigger?' : parlor.canPour ? 'Huge! Even bigger?' : 'GIANT!') : ice.topped ? (ice.used.size > 2 ? 'What an ice cream!' : 'Hold a topping for more') : 'Now something on top');
   // The lever shows where to press until the first ice cream is out.
   if (ice.poured || parlor.busy) ui.cue(null);
   else {
@@ -376,15 +491,15 @@ function serve(): void {
       const ice = parlor.take();
       food = ice;
       ice.group.scale.setScalar(0.48);
-      meal = { horse: h, food, ice: true, score: tasteIce(ice.poured, ice.used.size), bites: 0, eating: false };
+      meal = { horse: h, food, ice: true, size: Math.min(2, (1.04 + ice.height) / 1.84), score: tasteIce(ice.poured, ice.used.size), bites: 0, eating: false };
     } else {
       const bread = kitchen.take();
       food = bread;
       const m: Meal = { coverage: bread.sim.coverage(), toppings: bread.helpings, used: bread.used };
       bread.group.scale.setScalar(0.52);
-      meal = { horse: h, food, ice: false, score: taste(m, eater), bites: 0, eating: false };
+      meal = { horse: h, food, ice: false, size: 1, score: taste(m, eater), bites: 0, eating: false };
     }
-    h.treat = iced ? 1 : 0;
+    h.treat = iced ? meal!.size : 0;
     food.group.position.copy(meadow.stump);
     food.group.rotation.set(0, 0.06, 0);
     farm.add(food.group);
@@ -414,17 +529,19 @@ function serve(): void {
 function bite(): void {
   if (!meal) return;
   const { food, ice, horse, score } = meal;
-  const left = food.bite(ice ? 7 : 6);
+  const left = food.bite(meal.size > 1.3 ? 10 : ice ? 7 : 6);
+  if (ice) horse.treat = left * meal.size;
   meal.bites++;
   sound.munch();
   tick();
-  const at = meadow.stump.clone().add(ice ? new THREE.Vector3(-0.08, 0.15 + 0.75 * left, 0) : new THREE.Vector3(-0.3 + 0.1 * meal.bites, 0.14, 0));
+  const at = meadow.stump.clone().add(ice ? new THREE.Vector3(-0.08, 0.15 + 0.75 * left * meal.size, 0) : new THREE.Vector3(-0.3 + 0.1 * meal.bites, 0.14, 0));
   bits.burst('crumb', at, 12, 1.1, { colors: ice ? ['#fff3d6', '#ff9dbb', '#e0a052', '#6fc5ff'] : ['#6b4228', '#a87445', '#e9c78b'], size: 0.06, life: 0.8, up: 1.3, gravity: 6 });
   if (left > 0) return;
   // All gone: how was it?
   meal.horse.stop();
   food.dispose();
   save.served++;
+  save.teeth[horse.breed.id] = Math.min(1, teethOf(horse.breed.id) + (ice ? 0.6 : 0.4));
   save.fuel[horse.breed.id] = Math.min(MAX_FUEL, fuelOf(horse.breed.id) + score.fuel);
   store(save);
   horse.happy = 2;
@@ -456,7 +573,7 @@ function showTurn(yes: boolean): void {
 }
 function wash(id: string): void {
   const h = horses.get(id);
-  if (!h || mode !== 'farm' || switching || meal || washing || grooming || sleeping || watch) return;
+  if (!h || mode !== 'farm' || switching || meal || washing || grooming || sleeping || teething || watch) return;
   unlock();
   switching = true;
   void ui.wipe(() => {
@@ -571,7 +688,7 @@ const brush = new Brush(farm);
 let grooming: { horse: Horse; start: number; facing: number; done: boolean; at: { x: number; y: number } | null; was: { x: number; y: number } | null; tool: LookTool; side: number; run: number; x: number; ghost: THREE.Mesh | null; touch: { x: number; y: number; moved: boolean } | null; check: number; best: number; stuck: number; sideDone: boolean } | null = null;
 function groom(id: string): void {
   const h = horses.get(id);
-  if (!h || mode !== 'farm' || switching || meal || washing || grooming || sleeping || watch) return;
+  if (!h || mode !== 'farm' || switching || meal || washing || grooming || sleeping || teething || watch) return;
   unlock();
   switching = true;
   void ui.wipe(() => {
@@ -850,7 +967,7 @@ let dusk = 0; // 0 day … 1 night, on its way to where it should be
 let sleeping: { horse: Horse; blanket: Blanket; holder: THREE.Group; phase: 'tuck' | 'dream' | 'morning'; t: number; dreams: Dream[]; made: number; caught: string[]; first: string; wait: number; plain: number; note: number } | null = null;
 function bedtime(id: string): void {
   const h = horses.get(id);
-  if (!h || mode !== 'farm' || switching || meal || washing || grooming || sleeping || watch) return;
+  if (!h || mode !== 'farm' || switching || meal || washing || grooming || sleeping || teething || watch) return;
   unlock();
   switching = true;
   void ui.wipe(() => {
@@ -1050,6 +1167,7 @@ const ui = new Ui({
     sound.tap();
   },
   sleep: bedtime,
+  teeth: brushTeeth,
   lookCarry: (x, y) => moveGhost(x, y - LIFT),
   lookDrop: () => dropGhost(true),
   jump: () => selected && askJump(horses.get(selected)!),
@@ -1103,7 +1221,7 @@ const ui = new Ui({
     hint();
   },
   serve,
-  leave: () => (mode === 'wash' ? endWash() : mode === 'groom' ? endGroom() : mode === 'sleep' ? endSleep() : leaveKitchen()),
+  leave: () => (mode === 'teeth' ? (sound.hose(false), endTeeth()) : mode === 'wash' ? endWash() : mode === 'groom' ? endGroom() : mode === 'sleep' ? endSleep() : leaveKitchen()),
   sound: (on) => {
     save.sound = on;
     setSound(on);
@@ -1199,6 +1317,10 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   if (mode === 'parlor') return parlor.hold(true);
+  if (mode === 'teeth') {
+    if (teething) teething.at = { x: e.clientX, y: e.clientY - LIFT };
+    return;
+  }
   if (mode === 'wash' || mode === 'groom') {
     if (pointers.size > 1) {
       // A second finger: this is about turning, not washing.
@@ -1232,6 +1354,10 @@ canvas.addEventListener('pointermove', (e) => {
     return;
   }
   if (mode === 'parlor') return parlor.turn(dx);
+  if (mode === 'teeth') {
+    if (teething?.at) teething.at = { x: e.clientX, y: e.clientY - LIFT };
+    return;
+  }
   if (turning) return turnHorse(dx / pointers.size);
   if (mode === 'wash') {
     if (washing?.at) washing.at = { x: e.clientX, y: e.clientY - LIFT };
@@ -1280,6 +1406,10 @@ const release = (e: PointerEvent): void => {
     return;
   }
   if (mode === 'parlor') return parlor.hold(pointers.size > 0);
+  if (mode === 'teeth') {
+    if (teething && !pointers.size) teething.at = null;
+    return;
+  }
   if (turning) {
     if (!pointers.size) turning = false;
     return;
@@ -1332,6 +1462,10 @@ function aim(dt: number): void {
   } else if (washing) {
     want.copy(WASH_AT).setY(1.05);
     dist = 7.4 * wide;
+  } else if (teething) {
+    teething.horse.point('head', [0, 1.62, 1.15], want);
+    dist = (teething.done > 1.1 ? 2.3 : 1.75) * wide;
+    pitch = 0.02;
   } else if (grooming) {
     // Above the tray, close enough to see every strand.
     want.copy(WASH_AT).setY(0.8);
@@ -1404,6 +1538,7 @@ function step(dt: number): void {
   washStep(dt);
   groomStep(dt);
   sleepStep(dt);
+  teethStep(dt);
   if (washing?.horse.activity === 'shake') for (let i = 0; i < 3; i++) shakeDrops(washing.horse);
   meal?.food.update(dt);
   meadow.update(dt);
@@ -1443,6 +1578,7 @@ if (isNativeApp()) {
       if (ui.settingsOpen) ui.closeSettings();
       else if (mode === 'kitchen' || mode === 'parlor') leaveKitchen();
       else if (mode === 'wash') endWash();
+      else if (mode === 'teeth') endTeeth();
       else if (mode === 'groom') endGroom();
       else if (mode === 'sleep') endSleep();
       else if (selected) selected = null;
@@ -1489,4 +1625,4 @@ document.addEventListener('visibilitychange', () => {
   void look();
 });
 
-if (import.meta.env.DEV) Object.assign(window, { game: { farm, step, draw, horses, save, kitchen, parlor, serveIce, cook, serve, askJump, rainbowJump, ui, orbit, bits, camera, renderer, wash, washing: () => washing, groom, grooming: () => grooming, bedtime, sleeping: () => sleeping, getMuddy, select: (id: string | null) => (selected = id), pause: () => renderer.setAnimationLoop(null), hint, state: () => ({ mode, selected, meal: !!meal, covered }) } });
+if (import.meta.env.DEV) Object.assign(window, { game: { farm, step, draw, horses, save, kitchen, parlor, serveIce, cook, serve, askJump, rainbowJump, ui, orbit, bits, camera, renderer, wash, washing: () => washing, groom, grooming: () => grooming, brushTeeth, teething: () => teething, bedtime, sleeping: () => sleeping, getMuddy, select: (id: string | null) => (selected = id), pause: () => renderer.setAnimationLoop(null), hint, meal: () => meal, state: () => ({ mode, selected, meal: !!meal, covered }) } });

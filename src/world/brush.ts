@@ -83,3 +83,54 @@ export class PolishBrush {
     this.group.visible = false;
   }
 }
+
+/** A toothbrush a horse can be proud of, with a dab of striped toothpaste. */
+export class Toothbrush {
+  readonly group = new THREE.Group();
+  private readonly paste: THREE.Mesh;
+  private readonly to = new THREE.Vector3();
+  private t = 0;
+  constructor(scene: THREE.Scene) {
+    const add = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number): THREE.Mesh => {
+      const o = new THREE.Mesh(g, m);
+      o.position.set(x, y, z);
+      o.castShadow = true;
+      this.group.add(o);
+      return o;
+    };
+    // The head is at the origin, bristles towards the teeth (-z), the handle hangs down.
+    const blue = new THREE.MeshPhysicalMaterial({ color: '#37b6e6', roughness: 0.25, clearcoat: 0.8 }), white = new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.3, clearcoat: 0.6 });
+    add(new THREE.CapsuleGeometry(0.021, 0.055, 6, 18).scale(1, 1, 0.42), blue, 0, 0, 0.03);
+    const neck = new THREE.CatmullRomCurve3([[0, -0.03, 0.03], [0, -0.09, 0.034], [0, -0.17, 0.05], [0, -0.27, 0.062], [0, -0.4, 0.06]].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+    add(new THREE.TubeGeometry(neck, 24, 0.0125, 12), blue, 0, 0, 0);
+    add(new THREE.CapsuleGeometry(0.021, 0.13, 6, 18), white, 0, -0.32, 0.061);
+    add(new THREE.CapsuleGeometry(0.0222, 0.02, 6, 18), blue, 0, -0.27, 0.061);
+    const colors = ['#ffffff', '#ff8fb4', '#ffffff', '#8fe0c0'].map((c) => new THREE.Color(c));
+    const hair = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.0034, 0.004, 0.026, 6).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 0.6 }), 60);
+    const m = new THREE.Matrix4();
+    for (let i = 0; i < 60; i++) {
+      const row = Math.floor(i / 5), x = (i % 5) - 2;
+      hair.setMatrixAt(i, m.makeTranslation(x * 0.0072 * (row === 0 || row === 11 ? 0.7 : 1), (row - 5.5) * 0.0072, 0.01));
+      hair.setColorAt(i, colors[Math.floor(row / 3) % 4]!);
+    }
+    this.group.add(hair);
+    this.paste = add(new THREE.CapsuleGeometry(0.0085, 0.045, 6, 12), new THREE.MeshPhysicalMaterial({ color: '#e8fbff', roughness: 0.2, clearcoat: 1, emissive: '#7fd8f0', emissiveIntensity: 0.15 }), 0, 0, -0.004);
+    this.group.visible = false;
+    scene.add(this.group);
+  }
+  /** `paste`: how much is left on it, 0–1. */
+  move(at: THREE.Vector3, camera: THREE.Camera, rubbing: boolean, paste: number, dt: number): void {
+    this.t += dt;
+    this.to.copy(camera.position).sub(at).setLength(0.018).add(at);
+    if (!this.group.visible) this.group.position.copy(this.to);
+    this.group.visible = true;
+    this.group.position.lerp(this.to, 1 - Math.exp(-dt * 32));
+    this.group.quaternion.copy(camera.quaternion);
+    this.group.rotateZ(0.5 + (rubbing ? 0.07 * Math.sin(this.t * 46) : 0));
+    this.group.rotateX(-0.12);
+    this.paste.scale.setScalar(Math.max(0.001, paste));
+  }
+  hide(): void {
+    this.group.visible = false;
+  }
+}

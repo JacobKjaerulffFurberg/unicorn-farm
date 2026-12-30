@@ -4,6 +4,7 @@ import type { Breed } from './breeds';
 import { buildFace, Wings, type Face } from './details';
 import { Hair } from './hair';
 import { coatMaterial } from './materials';
+import { Mouth } from './mouth';
 
 let shared: THREE.BufferGeometry | null = null;
 const sharedBody = (): THREE.BufferGeometry => (shared ??= buildBody());
@@ -40,7 +41,7 @@ const LEGS = ['fl', 'fr', 'bl', 'br'] as const;
 /** Trot: diagonal legs move together. */
 const PHASE = { fl: 0, br: 0.12, fr: Math.PI, bl: Math.PI + 0.12 };
 
-export type Activity = 'idle' | 'graze' | 'walk' | 'jump' | 'eat' | 'petted' | 'wash' | 'shake' | 'sleep';
+export type Activity = 'idle' | 'graze' | 'walk' | 'jump' | 'eat' | 'petted' | 'wash' | 'shake' | 'sleep' | 'teeth';
 /** Hooves in the order everything about them is stored. */
 export const HOOVES = ['flH', 'frH', 'blH', 'brH'] as const;
 
@@ -82,6 +83,7 @@ export class Horse {
 
   private readonly pivot = new THREE.Group();
   private readonly face: Face;
+  private mouthful: Mouth | null = null;
   private readonly wings: Wings | null;
   private readonly rot: Record<string, number> = {};
   private goal: { to: THREE.Vector3; run: boolean; done?: () => void } | null = null;
@@ -141,6 +143,14 @@ export class Horse {
     this.bones[bone].add(holder);
     return holder;
   }
+  /** Teeth and all; made when somebody first wants to see them. */
+  get mouth(): Mouth {
+    if (!this.mouthful) {
+      this.mouthful = new Mouth(this.breed);
+      this.attach('head').add(this.mouthful.group);
+    }
+    return this.mouthful;
+  }
   showWings(yes: boolean): void {
     if (this.wings) this.wings.group.visible = yes;
   }
@@ -169,7 +179,7 @@ export class Horse {
     return this.root.rotation.y;
   }
   get busy(): boolean {
-    return this.jumping !== null || this.activity === 'eat' || this.activity === 'wash' || this.activity === 'shake' || this.activity === 'sleep';
+    return this.jumping !== null || this.activity === 'eat' || this.activity === 'wash' || this.activity === 'shake' || this.activity === 'sleep' || this.activity === 'teeth';
   }
   get airborne(): boolean {
     return !!this.jumping && this.jumping.took && !this.jumping.landed;
@@ -360,6 +370,12 @@ export class Horse {
       a.head = 0.02 - 0.1 * this.sleepy;
       a.earLz = 0.45 * this.sleepy; a.earRz = -0.45 * this.sleepy;
       rate = 3.5;
+    } else if (this.activity === 'teeth') {
+      // Chin up and hold still; a little sway because it tickles.
+      a.neck = -0.04 + 0.012 * Math.sin(this.t * 1.7);
+      a.head = -0.16 + 0.014 * Math.sin(this.t * 1.3);
+      a.headY = 0.02 * Math.sin(this.t * 0.9);
+      a.earLz = 0.12; a.earRz = -0.12;
     } else if (this.activity === 'wash') {
       a.neck = a.head = 0;
       this.happy = Math.max(this.happy, this.wet > 0.25 && Math.sin(this.t * 0.9) > 0.1 ? 0.2 : 0);
@@ -497,6 +513,10 @@ export class Horse {
       this.wings.pose(this.wingOpen, r2(this.rot, 'flap', flap, 18, dt));
     }
     this.root.updateMatrixWorld(true);
+    if (this.mouthful) {
+      this.mouthful.update(dt);
+      this.face.smile!.visible = !this.mouthful.group.visible;
+    }
     this.hair.update(dt, this.bones, this.breed.size, !!this.wings && this.wings.group.visible && this.wingOpen < 0.35);
     if (this.onStep) for (let i = 0; i < 4; i++) {
       const at = this.hoofAt(i), up = at.y > 0.135 * this.breed.size;

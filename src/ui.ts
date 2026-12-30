@@ -22,6 +22,7 @@ export const ICON = {
   redo: svg('<path fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" d="M5 12a7 7 0 107-7H7.500M10.500 1.800L7.300 5l3.200 3.200"/>'),
 };
 const BRUSH = '<path fill="none" stroke="#c94777" stroke-width="5" stroke-linecap="round" d="M17.500 17.500L27 27"/><ellipse cx="11.500" cy="11.500" rx="7.500" ry="10" transform="rotate(-45 11.500 11.500)" fill="#ff7fa8" stroke="#c94777" stroke-width="1.500"/><path fill="#ffd24a" d="M11.500 16c-5-3.500-3.800-7.500-1.300-7.300.8.100 1.300.800 1.300 1.300 0-.5.5-1.200 1.300-1.300 2.500-.2 3.700 3.800-1.300 7.300z"/>';
+const TOOTH = '<path fill="#fff" stroke="#6f8fae" stroke-width="1.600" stroke-linejoin="round" d="M9 5c3-1.500 5 .8 7 .8S20 3.500 23 5c5 2.500 4.500 8.500 2.800 12.500C24.500 20.500 25 28 21.500 28.500 18.500 29 19 20 16 20s-2.500 9-5.500 8.500C7 28 7.500 20.500 6.200 17.500 4.500 13.500 4 7.500 9 5z"/><path fill="none" stroke="#bfe3f5" stroke-width="2.400" stroke-linecap="round" d="M8.500 13c-.5-2 0-4 1.800-4.800"/><path fill="#ffd24a" d="M26 1.500l1 2.500 2.500 1-2.500 1-1 2.500-1-2.500-2.500-1 2.500-1z"/>';
 const MOON = '<path fill="#ffd76a" stroke="#b98419" stroke-width="1.500" stroke-linejoin="round" d="M19.500 4A12.500 12.500 0 1027 21.500 10.500 10.500 0 0119.500 4z"/><path fill="#fff0b8" d="M25 4l1.200 2.600 2.800.4-2 2 .5 2.800L25 10.400l-2.500 1.400.5-2.800-2-2 2.800-.4z"/>';
 const LOOKS: { id: LookTool; name: string; art: string }[] = [
   { id: 'brush', name: 'Brush', art: BRUSH },
@@ -73,6 +74,7 @@ export interface UiEvents {
   look(what: LookTool): void;
   color(i: number): void;
   sleep(id: string): void;
+  teeth(id: string): void;
   /** Dragging a flower or bow out of the tray. */
   lookCarry(x: number, y: number): void;
   lookDrop(): void;
@@ -92,7 +94,7 @@ export interface UiEvents {
 }
 export interface FarmView {
   stars: number;
-  horses: { breed: Breed; fuel: number; muddy: boolean; tangled: boolean }[];
+  horses: { breed: Breed; fuel: number; muddy: boolean; tangled: boolean; plaque: boolean }[];
   next?: Breed;
   selected: string | null;
   hungriest: Breed;
@@ -266,6 +268,7 @@ export class Ui {
       else if (action === 'wash') on.wash(id!);
       else if (action === 'groom') on.groom(id!);
       else if (action === 'sleep') on.sleep(id!);
+      else if (action === 'teeth') on.teeth(id!);
       else if (b.dataset.paint) on.color(Number(b.dataset.paint));
       else if (b.dataset.look && e.detail === 0) on.look(b.dataset.look as LookTool);
       else if (action === 'settings') this.q<HTMLDialogElement>('dialog').showModal();
@@ -289,7 +292,7 @@ export class Ui {
   }
 
   farm(v: FarmView): void {
-    const key = JSON.stringify([v.stars, v.horses.map((h) => [h.breed.id, h.fuel, h.muddy, h.tangled]), v.next?.id, v.selected, v.hungriest.id, v.busy, v.sound]);
+    const key = JSON.stringify([v.stars, v.horses.map((h) => [h.breed.id, h.fuel, h.muddy, h.tangled, h.plaque]), v.next?.id, v.selected, v.hungriest.id, v.busy, v.sound]);
     if (key === this.was) return;
     this.was = key;
     this.q('.stars b').textContent = String(v.stars);
@@ -299,6 +302,7 @@ export class Ui {
       `<button class="face${h.breed.id === v.selected ? ' on' : ''}" data-do="select" data-id="${h.breed.id}" aria-label="${h.breed.name}, ${h.fuel} rainbows left" style="--fuel:${h.fuel / MAX_FUEL}"><img src="${this.portraits[h.breed.id] ?? ''}" alt=""></button>`;
     const dirty = v.horses.find((h) => h.muddy);
     const wild = dirty ? undefined : v.horses.find((h) => h.tangled);
+    const smelly = dirty || wild ? undefined : v.horses.find((h) => h.plaque);
     const next = v.next
       ? `<button class="face next${v.stars >= v.next.cost ? ' ready' : ''}" data-do="befriend" aria-label="Invite ${v.next.name}, ${v.next.kind}, for ${v.next.cost} stars" style="--fuel:${Math.min(1, v.stars / v.next.cost)}"><img src="${this.portraits[v.next.id] ?? ''}" alt=""><em>${ICON.star}${v.next.cost}</em></button>`
       : '';
@@ -315,13 +319,14 @@ export class Ui {
             <button class="act sweet" data-do="makeIce" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${ICON.ice}Softice</button>
             <button class="act${chosen.muddy ? ' wants' : ''}" data-do="wash" data-id="${chosen.breed.id}" ${v.busy || !chosen.muddy ? 'disabled' : ''}>${ICON.hose}${chosen.muddy ? 'Hose' : 'Clean'}</button>
             <button class="act${chosen.tangled ? ' wants' : ''}" data-do="groom" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${svg(BRUSH, 32)}${chosen.tangled ? 'Brush' : 'Style'}</button>
+            <button class="act${chosen.plaque ? ' wants' : ''}" data-do="teeth" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${svg(TOOTH, 32)}Teeth</button>
             <button class="act" data-do="sleep" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${svg(MOON, 32)}Bedtime</button>
           </div>
         </article>`
       : `<div class="faces">${v.horses.map(face).join('')}${next}</div>
          <div class="row">
-           ${dirty ? `<button class="quiet" data-do="wash" data-id="${dirty.breed.id}" ${v.busy ? 'disabled' : ''}>${ICON.hose}Hose ${dirty.breed.name}</button>` : wild ? `<button class="quiet" data-do="groom" data-id="${wild.breed.id}" ${v.busy ? 'disabled' : ''}>${svg(BRUSH, 32)}Brush ${wild.breed.name}</button>` : ''}
-           <button class="main" data-do="makeBread" data-id="${v.hungriest.id}" ${v.busy ? 'disabled' : ''}>${ICON.bread}${dirty || wild ? `Feed ${v.hungriest.name}` : `Rugbrød for ${v.hungriest.name}`}</button>
+           ${dirty ? `<button class="quiet" data-do="wash" data-id="${dirty.breed.id}" ${v.busy ? 'disabled' : ''}>${ICON.hose}Hose ${dirty.breed.name}</button>` : wild ? `<button class="quiet" data-do="groom" data-id="${wild.breed.id}" ${v.busy ? 'disabled' : ''}>${svg(BRUSH, 32)}Brush ${wild.breed.name}</button>` : smelly ? `<button class="quiet" data-do="teeth" data-id="${smelly.breed.id}" ${v.busy ? 'disabled' : ''}>${svg(TOOTH, 32)}${smelly.breed.name}’s teeth</button>` : ''}
+           <button class="main" data-do="makeBread" data-id="${v.hungriest.id}" ${v.busy ? 'disabled' : ''}>${ICON.bread}${dirty || wild || smelly ? `Feed ${v.hungriest.name}` : `Rugbrød for ${v.hungriest.name}`}</button>
            <button class="quiet cone" data-do="makeIce" data-id="${v.hungriest.id}" aria-label="Softice for ${v.hungriest.name}" ${v.busy ? 'disabled' : ''}>${ICON.ice}</button>
          </div>`;
   }
