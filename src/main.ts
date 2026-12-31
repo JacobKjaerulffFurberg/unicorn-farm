@@ -16,7 +16,7 @@ import { Blanket, Dream, DREAMS } from './world/bedtime';
 import { Particles, Rainbow } from './world/fx';
 import { Brush, PolishBrush, Toothbrush } from './world/brush';
 import { Hose } from './world/hose';
-import { Meadow } from './world/meadow';
+import { groundHeight, Meadow } from './world/meadow';
 import { Prints } from './world/prints';
 
 document.body.classList.add('loading');
@@ -87,7 +87,7 @@ let cookingFor: Breed = BREEDS[0]!;
 interface Food { group: THREE.Group; update(dt: number): void; bite(total: number): number; dispose(): void }
 let meal: { horse: Horse; food: Food; ice: boolean; size: number; score: ReturnType<typeof taste>; bites: number; eating: boolean } | null = null;
 let switching = false;
-let watch: { at: THREE.Vector3; until: number } | null = null; // the camera follows a jump
+let watch: { at: THREE.Vector3; until: number } | null = null; // the camera follows a jump you asked for
 let bubble: { horse: Horse; text: string; until: number } | null = null;
 
 function moveIn(b: Breed, i: number, entrance = false): Horse {
@@ -126,10 +126,9 @@ save.owned.forEach((id, i) => moveIn(breedById(id), i));
 
 function view(): void {
   const list = save.owned.map((id) => ({ breed: breedById(id), fuel: fuelOf(id), muddy: mudOf(id) > MUDDY, tangled: tangleOf(id) > TANGLED, plaque: teethOf(id) > PLAQUE }));
-  const hungriest = list.reduce((a, b) => (b.fuel < a.fuel ? b : a)).breed;
   const next = nextFriend(save);
-  ui.tools(tool, mode === 'farm' && !selected && !meal && !watch && !switching, list.some((h) => h.muddy), list.some((h) => h.tangled));
-  ui.farm({ stars: save.stars, horses: list, ...(next ? { next } : {}), selected, hungriest, busy: !!meal || switching || !!watch, sound: save.sound });
+  ui.tools(tool, mode === 'farm' && !selected && !meal && !switching, list.some((h) => h.muddy), list.some((h) => h.tangled));
+  ui.farm({ stars: save.stars, horses: list, ...(next ? { next } : {}), selected, busy: !!meal || switching, sound: save.sound });
 }
 function addStars(n: number, at: THREE.Vector3): void {
   save.stars += n;
@@ -158,7 +157,8 @@ function jumpSpot(h: Horse, length: number): THREE.Vector3 {
   if (Math.hypot(to.x - meadow.stump.x, to.z - meadow.stump.z) < 1.3) to.z -= 1.6;
   return to;
 }
-function rainbowJump(h: Horse, free = false, spin = false): void {
+/** `look`: somebody asked for this one, so the camera goes along. Horses that jump by themselves don't get in anybody's way. */
+function rainbowJump(h: Horse, free = false, spin = false, look = false): void {
   if (h.busy) return;
   const winged = h.breed.wings ? 0.45 : 0;
   const height = 1.9 + winged + (spin ? 0.35 : 0);
@@ -194,7 +194,7 @@ function rainbowJump(h: Horse, free = false, spin = false): void {
       rest.set(h.breed.id, 4 + Math.random() * 5);
     },
   });
-  watch = { at: mid, until: clock.value + 3.6 };
+  if (look) watch = { at: mid, until: clock.value + 3.6 };
 }
 function hop(h: Horse): void {
   if (h.busy) return;
@@ -205,7 +205,7 @@ function say(h: Horse, text: string): void {
 }
 function askJump(h: Horse): void {
   if (h.busy) return;
-  if (fuelOf(h.breed.id) > 0) rainbowJump(h, false, Math.random() < 0.3);
+  if (fuelOf(h.breed.id) > 0) rainbowJump(h, false, Math.random() < 0.3, true);
   else {
     hop(h);
     say(h, 'No rainbows left. Rugbrød?');
@@ -323,7 +323,7 @@ const toothbrush = new Toothbrush(farm);
 let teething: { horse: Horse; start: number; at: { x: number; y: number } | null; was: THREE.Vector3 | null; paste: number; rubbed: number; done: number } | null = null;
 function brushTeeth(id: string): void {
   const h = horses.get(id);
-  if (!h || mode !== 'farm' || switching || meal || grooming || sleeping || teething || watch) return;
+  if (!h || mode !== 'farm' || switching || meal || grooming || sleeping || teething) return;
   unlock();
   switching = true;
   void ui.wipe(() => {
@@ -561,7 +561,7 @@ function bite(): void {
   sound.love();
   ui.note(score.loved ? `${horse.breed.name} loves it! ${score.fuel} rainbows` : `${['Mums!', 'So good!', ice ? 'Best softice in Denmark!' : 'Best rugbrød in Denmark!'][score.points - 1]} ${score.fuel} ${score.fuel === 1 ? 'rainbow' : 'rainbows'}`, 3200);
   meal = null;
-  setTimeout(() => rainbowJump(horse, false, score.points === 3), 900);
+  setTimeout(() => rainbowJump(horse, false, score.points === 3, mode === 'farm' && !tool && !selected && !switching), 900);
 }
 
 // ---------------------------------------------------------------- the hose
@@ -601,7 +601,7 @@ function pick(what: Tool | null): void {
   hose.hold(tool === 'hose');
   brush.hide();
   if (tool) {
-    selected = bubble = null;
+    selected = bubble = watch = null;
     if (told++ < 2) ui.note(LIFT ? 'Two fingers turn and zoom' : 'Right-drag to turn, wheel to zoom', 2600);
   } else {
     ui.cue(null);
@@ -831,7 +831,7 @@ const brush = new Brush(farm);
 let grooming: { horse: Horse; start: number; facing: number; done: boolean; at: { x: number; y: number } | null; was: { x: number; y: number } | null; tool: LookTool; side: number; run: number; x: number; ghost: THREE.Mesh | null; touch: { x: number; y: number; moved: boolean } | null; check: number; best: number; stuck: number; sideDone: boolean } | null = null;
 function groom(id: string): void {
   const h = horses.get(id);
-  if (!h || mode !== 'farm' || switching || meal || grooming || sleeping || teething || watch) return;
+  if (!h || mode !== 'farm' || switching || meal || grooming || sleeping || teething) return;
   unlock();
   switching = true;
   void ui.wipe(() => {
@@ -1090,7 +1090,7 @@ let dusk = 0; // 0 day … 1 night, on its way to where it should be
 let sleeping: { horse: Horse; blanket: Blanket; holder: THREE.Group; phase: 'tuck' | 'dream' | 'morning'; t: number; dreams: Dream[]; made: number; caught: string[]; first: string; wait: number; plain: number; note: number } | null = null;
 function bedtime(id: string): void {
   const h = horses.get(id);
-  if (!h || mode !== 'farm' || switching || meal || grooming || sleeping || teething || watch) return;
+  if (!h || mode !== 'farm' || switching || meal || grooming || sleeping || teething) return;
   unlock();
   switching = true;
   void ui.wipe(() => {
@@ -1392,7 +1392,9 @@ const orbit = { yaw: 0, pitch: 0.17, zoom: 1, at: new THREE.Vector3() };
 let steering = false;
 let steered = 0;
 function steer(dx: number, dy: number): void {
-  orbit.yaw = THREE.MathUtils.clamp(orbit.yaw - dx * 0.0055, -1.15, 1.15);
+  // All the way round, as often as you like.
+  orbit.yaw -= dx * 0.0055;
+  watch = null;
   orbit.pitch = THREE.MathUtils.clamp(orbit.pitch + dy * 0.004, 0.06, 0.62);
   steered = clock.value;
 }
@@ -1672,6 +1674,8 @@ function aim(dt: number): void {
     dist = 7.6 * wide;
   }
   dist *= orbit.zoom;
+  // The front has room to stand back in; on the other sides there are trees and hills.
+  dist = Math.min(dist, 13.4 + 9 * THREE.MathUtils.smoothstep(Math.cos(cam.yaw), 0.35, 0.8));
   // Fingers steer directly; everything else glides.
   const k = 1 - Math.exp(-dt * (clock.value - steered < 0.25 ? 22 : 3.4));
   cam.at.lerp(want, k);
@@ -1679,13 +1683,16 @@ function aim(dt: number): void {
   // The meal's own angle glides in and out.
   const free = !meal && !grooming && Math.abs(cam.pitch - pitch) < 0.06;
   cam.pitch += (pitch - cam.pitch) * (free ? 1 : k);
-  cam.yaw += (yaw - cam.yaw) * (free ? 1 : k);
+  // The short way round.
+  cam.yaw = yaw - (free ? 0 : Math.atan2(Math.sin(yaw - cam.yaw), Math.cos(yaw - cam.yaw)) * (1 - k));
   camera.position.set(
     cam.at.x + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist,
     Math.max(0.5, cam.at.y + Math.sin(cam.pitch) * cam.dist),
     cam.at.z + Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist,
   );
+  camera.position.y = Math.max(camera.position.y, groundHeight(camera.position.x, camera.position.z) + 0.7);
   camera.lookAt(cam.at);
+  meadow.clear(camera.position, cam.at, dt);
 }
 
 function step(dt: number): void {

@@ -139,6 +139,8 @@ export class Meadow {
   readonly sun: THREE.DirectionalLight;
   readonly stump = new THREE.Vector3(1.75, 0.506, 1.15);
   private readonly clouds: THREE.Object3D[] = [];
+  /** What can stand between the camera and the horses, and how much of it is there. */
+  private readonly blocks: { o: THREE.Object3D; x: number; z: number; r: number; k: number }[] = [];
   private readonly flag: THREE.Mesh;
   private readonly sails = new THREE.Group();
   private readonly hemi: THREE.HemisphereLight;
@@ -204,6 +206,7 @@ export class Meadow {
     home.position.copy(HOUSE);
     home.rotation.y = 0.32;
     g.add(home);
+    this.blocks.push({ o: home, x: HOUSE.x, z: HOUSE.z, r: 3.9, k: 1 });
 
     // Apple tree
     const tree = new THREE.Group();
@@ -229,7 +232,10 @@ export class Meadow {
     }
     tree.position.set(6.3, groundHeight(6.3, -5.2), -5.2);
     g.add(tree);
-    for (const [x, z, s] of [[-17, -19, 1.5], [-8.5, -17.5, 1.05], [15.5, -20.5, 1.5], [18, -14, 1.3], [11.5, -27, 1.4], [-20, -12, 1.25], [-3.5, -28, 1.5], [-1.2, -29.5, 1.15], [22, -27, 1.6]] as const) {
+    this.blocks.push({ o: tree, x: 6.3, z: -5.2, r: 1.9, k: 1 });
+    for (const [x, z, s] of [[-17, -19, 1.5], [-8.5, -17.5, 1.05], [15.5, -20.5, 1.5], [18, -14, 1.3], [11.5, -27, 1.4], [-20, -12, 1.25], [-3.5, -28, 1.5], [-1.2, -29.5, 1.15], [22, -27, 1.6],
+      // and behind you, for whoever turns round
+      [-11, 25, 1.5], [7, 28, 1.35], [17, 23, 1.6], [-20, 20, 1.3], [-1, 32, 1.6], [24, 13, 1.35], [-24, 7, 1.4]] as const) {
       const far = puffs([[0, 1.2, 0, 1.2], [0.9, 1, 0.3, 0.9], [-0.9, 0.95, 0.2, 0.95], [0.1, 2.1, 0, 0.9]], '#9cc672', '#4f8c5a', 16);
       far.scale.setScalar(s);
       far.position.set(x, groundHeight(x, z) + 0.75 * s, z);
@@ -240,15 +246,19 @@ export class Meadow {
 
     // Flagpole: it's always somebody's birthday.
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.06, 5.6, 8), mat('#fffdf8', { roughness: 0.4 }));
-    pole.position.set(0.6, 2.8, -8.6);
+    const mast = new THREE.Group();
+    mast.position.set(0.6, 0, -8.6);
+    pole.position.y = 2.8;
     pole.castShadow = true;
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 10), mat('#ffd15a', { metalness: 0.7, roughness: 0.25 }));
-    knob.position.set(0.6, 5.65, -8.6);
-    g.add(pole, knob);
+    knob.position.y = 5.65;
+    mast.add(pole, knob);
+    g.add(mast);
+    this.blocks.push({ o: mast, x: 1.3, z: -8.6, r: 1.1, k: 1 });
     this.flag = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.32, 30, 14).translate(0.875, 0, 0), new THREE.MeshStandardMaterial({ map: unicornFlag(), side: THREE.DoubleSide, roughness: 0.75 }));
-    this.flag.position.set(0.64, 4.8, -8.6);
+    this.flag.position.set(0.04, 4.8, 0);
     this.flag.castShadow = true;
-    g.add(this.flag);
+    mast.add(this.flag);
 
     // White fence along the back
     const rail = mat('#fffaf0', { roughness: 0.6 });
@@ -279,14 +289,14 @@ export class Meadow {
     stump.position.set(this.stump.x, 0, this.stump.z);
     g.add(stump);
 
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 11; i++) {
       const n = 4 + Math.floor(rand(0, 3));
       const cloud = puffs(Array.from({ length: n }, (_, j) => [(j - (n - 1) / 2) * 1.35, rand(0, 0.35) + 0.7 * Math.sin(((j + 0.5) / n) * 3.14), rand(-0.4, 0.4), rand(0.7, 0.95) + 0.65 * Math.sin(((j + 0.5) / n) * 3.14)] as [number, number, number, number]), '#ffffff', '#ffd9dc', 16);
       const m = cloud.material as THREE.MeshStandardMaterial;
       m.fog = false;
       m.emissive = new THREE.Color('#ffe9ea');
       m.emissiveIntensity = 0.32;
-      cloud.position.set(-24 + i * 10 + rand(-2, 2), rand(9, 16), rand(-44, -34));
+      cloud.position.set(i < 6 ? -24 + i * 10 + rand(-2, 2) : -26 + (i - 6) * 13 + rand(-3, 3), rand(9, 16), rand(34, 44) * (i < 6 ? -1 : 1));
       cloud.scale.set(1.25, 0.95, 1);
       this.clouds.push(cloud);
       g.add(cloud);
@@ -545,6 +555,19 @@ export class Meadow {
       const m = (c as THREE.Mesh).material as THREE.MeshStandardMaterial;
       m.emissiveIntensity = 0.32 * (1 - n);
       mix(m.color, '#ffffff', '#8f8fd0');
+    }
+  }
+  /** Whatever is in the way of the view ducks out of it, and comes back afterwards. */
+  clear(eye: THREE.Vector3, at: THREE.Vector3, dt: number): void {
+    const dx = at.x - eye.x, dz = at.z - eye.z, l = dx * dx + dz * dz || 1;
+    for (const b of this.blocks) {
+      const u = THREE.MathUtils.clamp(((b.x - eye.x) * dx + (b.z - eye.z) * dz) / l, 0, 1);
+      const gap = Math.hypot(eye.x + dx * u - b.x, eye.z + dz * u - b.z);
+      const want = gap < b.r + (b.k < 1 ? 0.5 : 0) ? 0 : 1;
+      if (b.k === want) continue;
+      b.k = THREE.MathUtils.clamp(b.k + Math.sign(want - b.k) * dt * 5, 0, 1);
+      b.o.visible = b.k > 0;
+      b.o.scale.setScalar(Math.max(0.001, b.k * b.k * (3 - 2 * b.k)));
     }
   }
   update(dt: number): void {

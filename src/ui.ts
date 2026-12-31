@@ -87,7 +87,6 @@ export interface FarmView {
   horses: { breed: Breed; fuel: number; muddy: boolean; tangled: boolean; plaque: boolean }[];
   next?: Breed;
   selected: string | null;
-  hungriest: Breed;
   busy: boolean;
   sound: boolean;
 }
@@ -271,6 +270,7 @@ export class Ui {
         on.flavour(id, true);
         setTimeout(() => on.flavour(id, false), 600);
       }
+      else if (b.dataset.pick) on.pick(b.dataset.pick as 'hose' | 'brush');
       else if (action === 'groom') on.groom(id!);
       else if (action === 'sleep') on.sleep(id!);
       else if (action === 'teeth') on.teeth(id!);
@@ -297,7 +297,7 @@ export class Ui {
   }
 
   farm(v: FarmView): void {
-    const key = JSON.stringify([v.stars, v.horses.map((h) => [h.breed.id, h.fuel, h.muddy, h.tangled, h.plaque]), v.next?.id, v.selected, v.hungriest.id, v.busy, v.sound]);
+    const key = JSON.stringify([v.stars, v.horses.map((h) => [h.breed.id, h.fuel, h.muddy, h.tangled, h.plaque]), v.next?.id, v.selected, v.busy, v.sound]);
     if (key === this.was) return;
     this.was = key;
     this.q('.stars b').textContent = String(v.stars);
@@ -305,7 +305,6 @@ export class Ui {
     const chosen = v.horses.find((h) => h.breed.id === v.selected);
     const face = (h: { breed: Breed; fuel: number }): string =>
       `<button class="face${h.breed.id === v.selected ? ' on' : ''}" data-do="select" data-id="${h.breed.id}" aria-label="${h.breed.name}, ${h.fuel} rainbows left" style="--fuel:${h.fuel / MAX_FUEL}"><img src="${this.portraits[h.breed.id] ?? ''}" alt=""></button>`;
-    const smelly = v.horses.find((h) => h.plaque);
     const next = v.next
       ? `<button class="face next${v.stars >= v.next.cost ? ' ready' : ''}" data-do="befriend" aria-label="Invite ${v.next.name}, ${v.next.kind}, for ${v.next.cost} stars" style="--fuel:${Math.min(1, v.stars / v.next.cost)}"><img src="${this.portraits[v.next.id] ?? ''}" alt=""><em>${ICON.star}${v.next.cost}</em></button>`
       : '';
@@ -326,12 +325,7 @@ export class Ui {
             <button class="act" data-do="sleep" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${svg(MOON, 32)}Bedtime</button>
           </div>
         </article>`
-      : `<div class="faces">${v.horses.map(face).join('')}${next}</div>
-         <div class="row">
-           ${smelly ? `<button class="quiet" data-do="teeth" data-id="${smelly.breed.id}" aria-label="Brush ${smelly.breed.name}’s teeth" ${v.busy ? 'disabled' : ''}>${svg(TOOTH, 32)}Teeth</button>` : ''}
-           <button class="main" data-do="makeBread" data-id="${v.hungriest.id}" ${v.busy ? 'disabled' : ''}>${ICON.bread}${smelly ? `Feed ${v.hungriest.name}` : `Rugbrød for ${v.hungriest.name}`}</button>
-           <button class="quiet cone" data-do="makeIce" data-id="${v.hungriest.id}" aria-label="Softice for ${v.hungriest.name}" ${v.busy ? 'disabled' : ''}>${ICON.ice}</button>
-         </div>`;
+      : `<div class="faces">${v.horses.map(face).join('')}${next}</div>`;
   }
 
   private toolsWere = '';

@@ -161,14 +161,11 @@ dialog .round { position: absolute; right: 14px; top: 14px; background: var(--pa
 .parlor .tray button { transition: background 0.15s, opacity 0.25s; }
 .parlor .down { background: #ffdc8a; }
 .parlor .down i { transform: scale(0.88); }
-.farm .row { gap: 10px; }
-.farm .row .main { white-space: nowrap; padding-inline: 8px; gap: 7px; }
-.farm .row .quiet { padding-inline: 14px; }
 .snacks button { font-size: 12px; }
 .act:nth-child(-n+3) { grid-column: span 4; }
 
 /* Hose and brush: always at hand, next to your thumb. */
-.tools { position: absolute; right: 14px; bottom: calc(var(--b) + 192px); display: grid; gap: 12px; transition: opacity 0.2s, transform 0.2s; }
+.tools { position: absolute; right: 14px; bottom: calc(var(--b) + 116px); display: grid; gap: 12px; transition: opacity 0.2s, transform 0.2s; }
 .tools.away { opacity: 0; transform: translateX(90px); visibility: hidden; }
 .tools button { pointer-events: auto; position: relative; width: 62px; height: 62px; border-radius: 50%; display: grid; place-items: center; background: var(--paper); box-shadow: 0 4px 0 #0000001f; transition: transform 0.12s; }
 .tools svg { width: 36px; height: 36px; }
@@ -186,7 +183,7 @@ dialog .round { position: absolute; right: 14px; top: 14px; background: var(--pa
 .cooking .tools, .washing .tools { display: none; }
 /* Who it is for. */
 .eater, .trash { display: none; }
-.cooking .eater { position: absolute; left: 50%; top: -4px; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; height: 60px; padding: 5px 20px 5px 5px; border-radius: 30px; background: var(--paper); box-shadow: 0 3px 0 #0000001f; font-size: 21px; }
+.cooking:has(.kitchen:not([hidden])) .eater { position: absolute; left: 50%; top: -4px; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; height: 60px; padding: 5px 20px 5px 5px; border-radius: 30px; background: var(--paper); box-shadow: 0 3px 0 #0000001f; font-size: 21px; }
 .eater img { height: 100%; aspect-ratio: 1; border-radius: 50%; }
 .eater b { padding-top: 4px; font-weight: 800; }
 .kitchen .main img { height: 42px; border-radius: 50%; margin: -5px 0 0; }
