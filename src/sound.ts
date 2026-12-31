@@ -7,22 +7,28 @@ export function setSound(v: boolean): void {
   on = v;
   if (out && ctx) out.gain.setTargetAtTime(v ? 0.5 : 0, ctx.currentTime, 0.03);
 }
+/** Nobody has touched the screen yet: stay silent, and don't save sounds up for later either. */
+let awake = false;
+/** Starting up sound takes a moment, so do it before anybody taps. */
+export function prepare(): void {
+  if (ctx) return;
+  ctx = new AudioContext();
+  out = ctx.createGain();
+  out.gain.value = on ? 0.5 : 0;
+  const comp = ctx.createDynamicsCompressor();
+  out.connect(comp).connect(ctx.destination);
+  noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const d = noise.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+}
 /** Browsers only allow sound after a touch: call this from one. */
 export function unlock(): void {
-  if (!ctx) {
-    ctx = new AudioContext();
-    out = ctx.createGain();
-    out.gain.value = on ? 0.5 : 0;
-    const comp = ctx.createDynamicsCompressor();
-    out.connect(comp).connect(ctx.destination);
-    noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-    const d = noise.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  }
-  if (ctx.state === 'suspended') void ctx.resume();
+  prepare();
+  awake = true;
+  if (ctx!.state === 'suspended') void ctx!.resume();
 }
 function tone(freq: number, at: number, len: number, vol: number, type: OscillatorType = 'sine', to?: number): void {
-  if (!ctx || !out || !on) return;
+  if (!awake || !ctx || !out || !on) return;
   const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain();
   o.type = type;
   o.frequency.setValueAtTime(freq, t);
@@ -35,7 +41,7 @@ function tone(freq: number, at: number, len: number, vol: number, type: Oscillat
   o.stop(t + len + 0.02);
 }
 function hiss(at: number, len: number, vol: number, freq: number, q = 1, type: BiquadFilterType = 'bandpass'): void {
-  if (!ctx || !out || !noise || !on) return;
+  if (!awake || !ctx || !out || !noise || !on) return;
   const t = ctx.currentTime + at, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
   s.buffer = noise;
   f.type = type;
@@ -56,7 +62,7 @@ const PENTA = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.5, 156
 let hoseGain: GainNode | null = null;
 /** Running water, on or off; `hit` is duller against a horse than past it. */
 function hose(run: boolean, hit = true): void {
-  if (!ctx || !out || !noise) return;
+  if (!awake || !ctx || !out || !noise) return;
   if (!hoseGain) {
     if (!run) return;
     const s = ctx.createBufferSource(), f = ctx.createBiquadFilter();
@@ -75,7 +81,7 @@ function hose(run: boolean, hit = true): void {
 let machineGain: GainNode | null = null, machineTone: BiquadFilterNode | null = null;
 /** The softice machine: a low purr, and something soft coming out of it. */
 function machine(run: 'ice' | 'sauce' | null): void {
-  if (!ctx || !out || !noise) return;
+  if (!awake || !ctx || !out || !noise) return;
   if (!machineGain) {
     if (!run) return;
     const s = ctx.createBufferSource(), o = ctx.createOscillator(), low = ctx.createGain();

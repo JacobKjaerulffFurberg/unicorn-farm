@@ -108,8 +108,9 @@ dialog .round { position: absolute; right: 14px; top: 14px; background: var(--pa
 .switch input:checked + i::after { transform: translateX(24px); }
 .version { display: grid; gap: 12px; margin-top: 12px; padding-bottom: 5px; }
 
-.wipe { position: absolute; inset: 0; background: #ffe2a8; clip-path: circle(0 at 50% 78%); transition: clip-path 0.33s ease-in; }
-.wipe.on { clip-path: circle(120% at 50% 78%); }
+/* Only ever scaled: the phone's compositor does that by itself, however busy the game is. */
+.wipe { position: absolute; left: 50%; top: 70%; width: 60vmax; height: 60vmax; margin: -30vmax; border-radius: 50%; background: #ffe2a8; transform: scale(0); will-change: transform; transition: transform 0.24s ease-in; }
+.wipe.on { transform: scale(3.6); }
 .loading #ui > * { visibility: hidden; }
 
 @media (max-width: 380px) { .tray button { font-size: 12px; } .toppings svg { width: 34px; height: 34px; } .main { font-size: 17px; } .quiet { padding-inline: 14px; } }
@@ -165,3 +166,19 @@ dialog .round { position: absolute; right: 14px; top: 14px; background: var(--pa
 .farm .row .quiet { padding-inline: 14px; }
 .treats button, .snacks button { font-size: 12px; }
 .act:nth-child(-n+3) { grid-column: span 4; }
+
+/* Hose and brush: always at hand, next to your thumb. */
+.tools { position: absolute; right: 14px; bottom: calc(var(--b) + 192px); display: grid; gap: 12px; transition: opacity 0.2s, transform 0.2s; }
+.tools.away { opacity: 0; transform: translateX(90px); visibility: hidden; }
+.tools button { pointer-events: auto; position: relative; width: 62px; height: 62px; border-radius: 50%; display: grid; place-items: center; background: var(--paper); box-shadow: 0 4px 0 #0000001f; transition: transform 0.12s; }
+.tools svg { width: 36px; height: 36px; }
+.tools button:active { transform: scale(0.93); }
+.tools .on { background: #ffdc8a; box-shadow: 0 0 0 4px var(--rye); transform: scale(1.08); }
+.tools .wanted::after { content: ''; position: absolute; right: 1px; top: 1px; width: 17px; height: 17px; border-radius: 50%; background: var(--beet); border: 3px solid var(--paper); }
+.tooling .farm { transform: translateY(60%); opacity: 0; visibility: hidden; }
+.tooling .tools { bottom: calc(var(--b) + 28px); }
+.tooling .back { display: grid; }
+.tooling .gear, .tooling .update { display: none; }
+.progress { position: absolute; left: 0; top: 0; width: 92px; height: 18px; padding: 4px; border-radius: 9px; background: var(--paper); box-shadow: 0 2px 0 #0000001f; }
+.progress i { display: block; height: 100%; border-radius: 5px; background: #ff7fa8; transform-origin: left; transition: transform 0.2s; }
+.progress.wet i { background: #45aeea; }

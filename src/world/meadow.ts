@@ -142,9 +142,15 @@ export class Meadow {
   private readonly flag: THREE.Mesh;
   private readonly sails = new THREE.Group();
   private readonly hemi: THREE.HemisphereLight;
+  /** Grass and flowers, and how many there are at most. */
+  private readonly thick: [THREE.InstancedMesh, number][] = [];
   private readonly fog: THREE.Fog;
   private readonly dark = { value: 0 };
 
+/** 1 all the grass there is … 0 none. */
+  lush(k: number): void {
+    for (const [mesh, n] of this.thick) mesh.count = Math.round(n * k);
+  }
   constructor(scene: THREE.Scene) {
     const g = this.group;
     scene.add(g);
@@ -424,6 +430,7 @@ export class Meadow {
       mesh.receiveShadow = true;
       mesh.castShadow = !!o.shadow;
       mesh.frustumCulled = false;
+      if (n > 100) this.thick.push([mesh, n]);
       this.group.add(mesh);
     };
     const geometry = (P: number[], N: number[], C: number[]): THREE.BufferGeometry => {

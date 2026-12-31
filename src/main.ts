@@ -9,7 +9,7 @@ import { clock } from './horse/materials';
 import { Kitchen } from './kitchen/kitchen';
 import { Parlor } from './kitchen/parlor';
 import { load, MAX_FUEL, PAINTS, nextFriend, store, taste, tasteIce, type Meal } from './state';
-import { setSound, sound, unlock } from './sound';
+import { prepare, setSound, sound, unlock } from './sound';
 import { createRenderer, MAX_RATIO, shopEnvironment, softEnvironment } from './stage';
 import { Ui, type LookTool } from './ui';
 import { Blanket, Dream, DREAMS } from './world/bedtime';
@@ -81,7 +81,7 @@ const MUDDY = 0.22;
 const fuelOf = (id: string): number => save.fuel[id] ?? 0;
 
 let selected: string | null = null;
-let mode: 'farm' | 'kitchen' | 'parlor' | 'wash' | 'groom' | 'sleep' | 'teeth' = 'farm';
+let mode: 'farm' | 'kitchen' | 'parlor' | 'groom' | 'sleep' | 'teeth' = 'farm';
 let cookingFor: Breed = BREEDS[0]!;
 /** Anything a horse can eat off the stump. */
 interface Food { group: THREE.Group; update(dt: number): void; bite(total: number): number; dispose(): void }
@@ -128,6 +128,7 @@ function view(): void {
   const list = save.owned.map((id) => ({ breed: breedById(id), fuel: fuelOf(id), muddy: mudOf(id) > MUDDY, tangled: tangleOf(id) > TANGLED, plaque: teethOf(id) > PLAQUE }));
   const hungriest = list.reduce((a, b) => (b.fuel < a.fuel ? b : a)).breed;
   const next = nextFriend(save);
+  ui.tools(tool, mode === 'farm' && !selected && !meal && !watch && !switching, list.some((h) => h.muddy), list.some((h) => h.tangled));
   ui.farm({ stars: save.stars, horses: list, ...(next ? { next } : {}), selected, hungriest, busy: !!meal || switching || !!watch, sound: save.sound });
 }
 function addStars(n: number, at: THREE.Vector3): void {
@@ -226,10 +227,14 @@ function daydream(h: Horse, dt: number): void {
   const r = Math.random();
   rest.set(id, 3 + Math.random() * 5);
   h.lookAt = null;
-  if (r < 0.4) {
+  if (tool) {
+    // Somebody has the hose or the brush out: stay where you are, and look pretty.
+    h.stop();
+    h.lookAt = r < 0.6 ? camera.position : null;
+  } else if (r < 0.4) {
     let to = new THREE.Vector3();
     for (let i = 0; i < 12; i++) {
-      to = new THREE.Vector3((Math.random() - 0.5) * 6.4, 0, washing || grooming ? -5 + Math.random() * 2.6 : -4.8 + Math.random() * 6);
+      to = new THREE.Vector3((Math.random() - 0.5) * 6.4, 0, grooming ? -5 + Math.random() * 2.6 : -4.8 + Math.random() * 6);
       const free = [...horses.values()].every((o) => o === h || o.position.distanceTo(to) > 1.9);
       if (free && Math.hypot(to.x - meadow.stump.x, to.z - meadow.stump.z) > 1.7) break;
     }
@@ -239,10 +244,10 @@ function daydream(h: Horse, dt: number): void {
     h.stop();
     h.lookAt = camera.position;
   } else if (r < 0.9) hop(h);
-  else if (fuelOf(id) > 1 && !meal && !selected && !washing && !grooming) rainbowJump(h);
+  else if (fuelOf(id) > 1 && !meal && !selected && !tool && !grooming) rainbowJump(h);
   else h.stop();
 }
-const still = (h: Horse): boolean => meal?.horse === h || washing?.horse === h || grooming?.horse === h;
+const still = (h: Horse): boolean => meal?.horse === h || tended.has(h) || grooming?.horse === h;
 /** Nobody walks through anybody, or through the table. */
 function personalSpace(dt: number): void {
   if (mode === 'sleep') return;
@@ -294,7 +299,7 @@ function hint(): void {
   else ui.hint('Drag your finger to spread it');
 }
 function cook(id: string): void {
-  if (switching || meal || washing || grooming || sleeping || teething) return;
+  if (switching || meal || grooming || sleeping || teething) return;
   switching = true;
   cookingFor = breedById(id);
   unlock();
@@ -317,7 +322,7 @@ const toothbrush = new Toothbrush(farm);
 let teething: { horse: Horse; start: number; at: { x: number; y: number } | null; was: THREE.Vector3 | null; paste: number; rubbed: number; done: number } | null = null;
 function brushTeeth(id: string): void {
   const h = horses.get(id);
-  if (!h || mode !== 'farm' || switching || meal || washing || grooming || sleeping || teething || watch) return;
+  if (!h || mode !== 'farm' || switching || meal || grooming || sleeping || teething || watch) return;
   unlock();
   switching = true;
   void ui.wipe(() => {
@@ -434,7 +439,7 @@ parlor.onLand = (heavy) => {
 };
 let purring: 'ice' | 'sauce' | null = null;
 function serveIce(id: string): void {
-  if (switching || meal || washing || grooming || sleeping || teething) return;
+  if (switching || meal || grooming || sleeping || teething) return;
   switching = true;
   cookingFor = breedById(id);
   unlock();
@@ -555,132 +560,264 @@ function bite(): void {
 
 // ---------------------------------------------------------------- the hose
 const WASH_AT = new THREE.Vector3(-0.25, 0, 0.3);
-let washing: { horse: Horse; start: number; facing: number; done: boolean; at: { x: number; y: number } | null; check: number; best: number; stuck: number; sideDone: boolean; mud: number } | null = null;
 /** Everything there is to see, all the way round: how bad is the worst side? */
 const allRound = (h: Horse, look: (from: THREE.Vector3) => number): number =>
   Math.max(...[0, 1.57, 3.14, 4.71].map((a) => look(h.position.clone().add(new THREE.Vector3(Math.sin(h.heading + a) * 7, 1.6, Math.cos(h.heading + a) * 7)))));
-/** You turn the horse: a finger beside it, or two fingers anywhere. */
+/** In the salon you turn the horse: a finger beside it, or two fingers anywhere. */
 let turning = false;
 function turnHorse(dx: number): void {
-  const t = washing ?? grooming;
-  if (t && !t.done) t.facing += dx * 0.0125;
-  else if (grooming) grooming.facing += dx * 0.0125;
+  if (grooming) grooming.facing += dx * 0.0125;
 }
 function showTurn(yes: boolean): void {
   if (!yes || turning) return ui.cue(null);
   const p = WASH_AT.clone().setY(0.1).project(camera);
   ui.cue('swipe', innerWidth / 2, (0.5 - p.y * 0.5) * innerHeight + 34);
 }
-function wash(id: string): void {
-  const h = horses.get(id);
-  if (!h || mode !== 'farm' || switching || meal || washing || grooming || sleeping || teething || watch) return;
+// ---------------------------------------------------------------- hose and brush, right on the farm
+/** What you carry. It works on whichever horse you point it at; two fingers move the camera meanwhile. */
+type Tool = 'hose' | 'brush';
+let tool: Tool | null = null;
+let using: { x: number; y: number; was: { x: number; y: number } | null } | null = null;
+/** A finger that has only just landed: a quick tap means the horse, anything longer means the tool. */
+let landed: { x: number; y: number; at: number } | null = null;
+const TAP = 0.16;
+interface Care { tool: Tool; until: number; start: number; best: number; stuck: number; check: number; share: number; splash: number; face: number | null }
+/** Whoever is being looked after stands still for it. */
+const tended = new Map<Horse, Care>();
+let told = 0;
+function pick(what: Tool | null): void {
+  if (what && (mode !== 'farm' || switching || meal || grooming || sleeping || teething)) return;
   unlock();
-  switching = true;
-  void ui.wipe(() => {
-    switching = false;
-    mode = 'wash';
-    selected = null;
-    watch = null;
-    bubble = null;
-    orbit.yaw = 0;
-    orbit.pitch = 0.12;
-    orbit.zoom = 1;
+  sound.tap();
+  tool = tool === what ? null : what;
+  using = landed = null;
+  sound.hose(false);
+  hose.hold(tool === 'hose');
+  brush.hide();
+  if (tool) {
+    selected = bubble = null;
+    if (told++ < 2) ui.note(LIFT ? 'Two fingers turn and zoom' : 'Right-drag to turn, wheel to zoom', 2600);
+  } else {
+    ui.cue(null);
+    for (const h of [...tended.keys()]) leaveBe(h);
+  }
+}
+function leaveBe(h: Horse): void {
+  const c = tended.get(h);
+  if (!c) return;
+  tended.delete(h);
+  if (h.activity === 'wash') h.activity = 'idle';
+  rest.set(h.breed.id, 2 + Math.random() * 3);
+  const id = h.breed.id;
+  if (c.tool === 'hose') save.mud[id] = Math.min(mudOf(id), h.dirt());
+  else save.tangle[id] = h.hair.mess;
+  store(save);
+}
+/** How much there is left to do, all over or as seen from somewhere. */
+const need = (h: Horse, what: Tool, from?: THREE.Vector3): number => (what === 'hose' ? h.dirt(from) : from ? h.hair.messFrom(from) : h.hair.mess);
+function tend(h: Horse): Care | null {
+  if (!tool) return null;
+  let c = tended.get(h);
+  if (c && c.tool !== tool) {
+    leaveBe(h);
+    c = undefined;
+  }
+  if (!c) {
+    if (h.busy) return null;
     h.stop();
     h.lookAt = null;
-    h.place(WASH_AT.x, WASH_AT.z, 1.25);
-    h.activity = 'wash';
-    // The others watch from a dry distance.
-    let i = 0;
-    for (const o of horses.values()) if (o !== h && o.position.z > -2.4 && !o.busy) o.place(-1.9 + 1.9 * i++, -3.4 - (i % 2) * 0.9, 0.3 - 0.3 * i);
-    washing = { horse: h, start: Math.max(0.05, h.dirt()), facing: 1.25, done: false, at: null, check: 0, best: 1, stuck: 0, sideDone: false, mud: 0 };
-    hose.hold(true);
-    ui.washing(true);
-    ui.clean(0, 'Point the hose at the mud');
-    aim(1);
-  });
+    h.activity = 'wash'; // stands still and enjoys it
+    const start = need(h, tool);
+    c = { tool, until: 0, start: start > 0.05 ? start : 0, best: 1, stuck: 0, check: 0, share: 0, splash: 0, face: null };
+    tended.set(h, c);
+  }
+  c.until = clock.value + 1.6;
+  return c;
 }
-function endWash(): void {
-  if (!washing) return;
-  const { horse } = washing;
-  if (horse.activity === 'wash') horse.activity = 'idle';
-  save.mud[horse.breed.id] = washing.done ? 0 : Math.min(mudOf(horse.breed.id), horse.dirt());
-  store(save);
-  washing = null;
-  turning = false;
-  ui.cue(null);
-  sound.hose(false);
-  hose.hold(false);
-  mode = 'farm';
-  ui.washing(false);
-  rest.set(horse.breed.id, 3);
+/** The horses this ray could meet, nearest first. */
+function along(r: THREE.Ray): Horse[] {
+  return [...horses.values()].filter((h) => !h.airborne && r.distanceToPoint(h.point('body', [0, 1.15, 0.2])) < 1.5).sort((a, b) => a.position.distanceTo(camera.position) - b.position.distanceTo(camera.position));
 }
-function washStep(dt: number): void {
-  const w = washing;
-  if (!w) return;
-  const h = w.horse;
-  const off = Math.atan2(Math.sin(w.facing - h.heading), Math.cos(w.facing - h.heading));
-  h.root.rotation.y += off * Math.min(1, dt * 16);
-  showTurn(w.sideDone && !w.done && !w.at);
-  if (w.at && !w.done) {
-    ray.setFromCamera(ndc(w.at.x, w.at.y), camera);
-    const hit = h.rinse(ray.ray, dt);
-    let at = hit?.at;
-    let normal = hit?.normal;
-    if (!at) {
-      // Past the horse: onto the grass, or off into the evening.
-      at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3()) ?? undefined;
-      if (!at || at.distanceTo(camera.position) > 16) at = ray.ray.at(14, new THREE.Vector3());
-      normal = new THREE.Vector3(0, 1, 0);
+/** Above the finger, where you can see it; but a finger right on a horse counts too. */
+const LIFTS = (): number[] => (LIFT ? [44, 22, 0] : [0]);
+function sprayStep(dt: number): Horse | null {
+  const u = using!;
+  let hit: ReturnType<Horse['rinse']> = null, who: Horse | null = null;
+  for (const lift of LIFTS()) {
+    ray.setFromCamera(ndc(u.x, u.y - lift), camera);
+    for (const h of along(ray.ray)) if ((hit = h.rinse(ray.ray, dt * 1.7))) {
+      who = h;
+      break;
     }
-    hose.spray(at, normal!, dt);
-    sound.hose(true, !!hit);
-    if (hit) tick(false, 110);
-    // Brown splashes, only from where mud is really coming off, and only as many as there is mud for.
-    if (hit?.from) {
-      w.mud = Math.min(3, w.mud + hit.mud * 0.45);
-      for (; w.mud >= 1; w.mud--) {
-        const v = new THREE.Vector3().randomDirection().multiplyScalar(0.9).addScaledVector(hit.normal, 1.1);
-        v.y += 0.4;
-        bits.emit('crumb', hit.from, v, { color: ['#6b4327', '#4a2c1a', '#8a5a36'][Math.floor(Math.random() * 3)]!, size: 0.05 + Math.random() * 0.08, life: 0.6, gravity: 8 });
-      }
-    } else w.mud = 0;
-  } else {
+    if (who) break;
+  }
+  let at = hit?.at, normal = hit?.normal;
+  if (!at) {
+    // Past everybody: onto the grass, or off into the evening.
+    ray.setFromCamera(ndc(u.x, u.y - LIFTS()[0]!), camera);
+    at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3()) ?? undefined;
+    if (!at || at.distanceTo(camera.position) > 26) at = ray.ray.at(22, new THREE.Vector3());
+    normal = new THREE.Vector3(0, 1, 0);
+  }
+  hose.spray(at, normal!, dt);
+  sound.hose(true, !!hit);
+  if (!hit || !who) return null;
+  tick(false, 110);
+  const c = tend(who);
+  // Brown splashes, only from where mud is really coming off, and only as many as there is mud for.
+  if (c && hit.from) {
+    c.splash = Math.min(3, c.splash + hit.mud * 0.45);
+    for (; c.splash >= 1; c.splash--) {
+      const v = new THREE.Vector3().randomDirection().multiplyScalar(0.9).addScaledVector(hit.normal, 1.1);
+      v.y += 0.4;
+      bits.emit('crumb', hit.from, v, { color: ['#6b4327', '#4a2c1a', '#8a5a36'][Math.floor(Math.random() * 3)]!, size: 0.06 + Math.random() * 0.09, life: 0.6, gravity: 8 });
+    }
+  }
+  return who;
+}
+/** One stroke of the hairbrush across the screen. Returns whether it met hair. */
+function stroke(h: Horse, from: { x: number; y: number }, to: { x: number; y: number }, dt: number, reach = 0.3): boolean {
+  const px = Math.hypot(to.x - from.x, to.y - from.y);
+  const parts = Math.min(8, Math.max(1, Math.ceil(px / 14)));
+  const depth = camera.position.distanceTo(h.position);
+  const a = new THREE.Vector3(), b = new THREE.Vector3();
+  let hit = false;
+  for (let i = 0; i < parts; i++) {
+    const p = (u: number): THREE.Vector2 => ndc(from.x + (to.x - from.x) * u, from.y + (to.y - from.y) * u);
+    ray.setFromCamera(p(i / parts), camera);
+    ray.ray.at(depth, a);
+    ray.setFromCamera(p((i + 1) / parts), camera);
+    ray.ray.at(depth, b);
+    hit = h.hair.brush(ray.ray, b.sub(a), reach) || hit;
+  }
+  const spot = h.hair.under(ray.ray, 0.3);
+  brush.move(ray.ray.at(spot ? spot.at.distanceTo(camera.position) - 0.06 : depth - 0.45, a), camera, (to.x - from.x) * 0.09, dt);
+  if (hit && px > 1.5) {
+    sound.brush(px / 10);
+    tick(false, 90);
+    h.happy = Math.max(h.happy, 0.35);
+    if (Math.random() < dt * 5) bits.emit('heart', a.clone(), new THREE.Vector3((Math.random() - 0.5) * 0.5, 0.8, 0), { color: ['#ff5f8f', '#ff9dbb'][Math.floor(Math.random() * 2)]!, size: 0.2, life: 1.1 });
+  }
+  return hit;
+}
+function brushStep(dt: number): Horse | null {
+  const u = using!;
+  for (const lift of LIFTS()) {
+    ray.setFromCamera(ndc(u.x, u.y - lift), camera);
+    for (const h of along(ray.ray)) {
+      if (!h.hair.under(ray.ray, 0.3)) continue;
+      const c = tend(h), to = { x: u.x, y: u.y - lift };
+      stroke(h, u.was ? { x: u.was.x, y: u.was.y - lift } : to, to, dt, 0.21);
+      u.was = { x: u.x, y: u.y };
+      return c ? h : null;
+    }
+  }
+  // Nobody here: the brush still follows the finger.
+  ray.setFromCamera(ndc(u.x, u.y - LIFTS()[0]!), camera);
+  brush.move(ray.ray.at(camera.position.distanceTo(cam.at) - 0.6, new THREE.Vector3()), camera, 0, dt);
+  u.was = { x: u.x, y: u.y };
+  return null;
+}
+function careStep(dt: number): void {
+  if (landed && performance.now() / 1000 - landed.at > TAP) startUsing(landed.x, landed.y);
+  const who = tool && using ? (tool === 'hose' ? sprayStep(dt) : brushStep(dt)) : null;
+  if (tool === 'hose' && !using) {
     hose.stop();
     sound.hose(false);
   }
-  if (w.done) return;
-  w.check += dt;
-  if (w.check < 0.2) return;
-  w.check = 0;
-  const left = h.dirt();
-  const share = Math.max(0, Math.min(1, 1 - (left - 0.09) / Math.max(0.01, w.start - 0.09)));
-  const near = h.dirt(camera.position);
-  if (left < w.best - 0.004) {
-    w.best = left;
-    w.stuck = 0;
-  } else if (w.at) w.stuck += 0.2;
-  // The last specks sit where no hose can reach: close enough is clean.
-  if (near < 0.08 || (w.stuck > 0.5 && near < 0.25)) h.scrubSide(camera.position);
-  w.sideDone = h.dirt(camera.position) < 0.05;
-  if (left < 0.05 || (w.sideDone && allRound(h, (from) => h.dirt(from)) < 0.05)) {
-    w.done = true;
-    w.at = null;
+  if (tool === 'brush' && !using) brush.hide();
+  // Until you've touched somebody, a hand shows who could use it most.
+  if (tool && mode === 'farm') {
+    const worst = !using && !tended.size ? [...horses.values()].filter((h) => !h.busy).map((h) => ({ h, n: need(h, tool!) })).filter((x) => x.n > 0.12).sort((a, b) => b.n - a.n)[0] : undefined;
+    if (worst) {
+      const p = worst.h.point('body', [0, tool === 'hose' ? 0.9 : 1.35, 0.25]).project(camera);
+      if (Math.abs(p.x) < 0.95) ui.cue('swipe', (p.x * 0.5 + 0.5) * innerWidth, (0.5 - p.y * 0.5) * innerHeight);
+      else ui.cue(null);
+    } else ui.cue(null);
+  }
+  let shown: Horse | null = null;
+  for (const [h, c] of [...tended]) {
+    if (h.activity === 'shake') continue;
+    if (h.activity !== 'wash') {
+      tended.delete(h);
+      continue;
+    }
+    if (c.face !== null) {
+      // It turns its other side to you by itself.
+      const off = Math.atan2(Math.sin(c.face - h.heading), Math.cos(c.face - h.heading));
+      h.root.rotation.y += off * Math.min(1, dt * 5.5);
+      if (Math.abs(off) < 0.04) c.face = null;
+    }
+    if (clock.value > c.until) {
+      leaveBe(h);
+      continue;
+    }
+    if (!c.start) continue;
+    shown = h;
+    c.check += dt;
+    if (c.check < 0.2) continue;
+    c.check = 0;
+    const left = need(h, c.tool);
+    if (left < c.best - 0.004) {
+      c.best = left;
+      c.stuck = 0;
+    } else if (who === h) c.stuck += 0.2;
+    c.share = Math.max(c.share, THREE.MathUtils.clamp(1 - (left - 0.07) / Math.max(0.01, c.start - 0.07), 0, 1));
+    if (c.face !== null) continue;
+    // The last specks sit where nobody can reach: close enough is clean.
+    const near = need(h, c.tool, camera.position);
+    if (near < 0.12 || (c.stuck > 0.4 && near < 0.3)) {
+      if (c.tool === 'hose') h.scrubSide(camera.position);
+      else h.hair.silkySide(camera.position);
+    }
+    if (need(h, c.tool, camera.position) >= 0.06) continue;
+    const worst = [0, 1.57, 3.14, 4.71].map((a) => ({ a, n: need(h, c.tool, h.position.clone().add(new THREE.Vector3(Math.sin(h.heading + a) * 7, 1.6, Math.cos(h.heading + a) * 7))) })).sort((p, q) => q.n - p.n)[0]!;
+    if (left < 0.05 || worst.n < 0.08) cared(h, c);
+    else {
+      c.face = Math.atan2(camera.position.x - h.position.x, camera.position.z - h.position.z) - worst.a;
+      c.stuck = 0;
+      c.until = clock.value + 3;
+      sound.hop();
+    }
+  }
+  if (shown) {
+    const c = tended.get(shown)!, p = shown.point('head', [0, 2.6, 0.8]).project(camera);
+    ui.progress({ x: (p.x * 0.5 + 0.5) * innerWidth, y: (0.5 - p.y * 0.5) * innerHeight }, c.share, c.tool === 'hose');
+  } else ui.progress(null);
+}
+function startUsing(x: number, y: number): void {
+  landed = null;
+  if (tool) using = { x, y, was: null };
+}
+/** All clean, or all silky. */
+function cared(h: Horse, c: Care): void {
+  const id = h.breed.id, head = h.point('head', [0, 2.1, 0.8]);
+  const love = (): void => {
+    sound.friend();
+    tick(true);
+    addStars(3, head);
+    bits.burst('heart', head, 8, 0.9, { colors: ['#ff5f8f', '#ff9dbb'], size: 0.28, life: 1.4, up: 1.1 });
+  };
+  c.start = 0;
+  c.until = clock.value + 1;
+  if (c.tool === 'hose') {
     h.scrubAll();
-    ui.clean(1, 'Squeaky clean!');
+    save.mud[id] = 0;
     h.wet = 1;
     sound.shake();
     h.shake(() => {
-      sound.friend();
-      addStars(3, h.point('head', [0, 2.1, 0.8]));
-      bits.burst('heart', h.point('head', [0, 2.1, 0.8]), 8, 0.9, { colors: ['#ff5f8f', '#ff9dbb'], size: 0.28, life: 1.4, up: 1.1 });
-      setTimeout(() => {
-        endWash();
-        hop(h);
-      }, 1100);
+      tended.delete(h);
+      love();
+      hop(h);
     });
-    return;
+  } else {
+    h.hair.silky();
+    save.tangle[id] = 0;
+    h.happy = 2;
+    bits.burst('star', h.point('neck', [0, 1.5, 0.3]), 26, 1.6, { colors: RAINBOW, size: 0.26, life: 1.4, up: 1, gravity: 1 });
+    love();
   }
-  ui.clean(share, w.sideDone ? 'Swipe to turn' : share > 0.7 ? 'Nearly there' : 'Point the hose at the mud');
+  store(save);
 }
 
 // ---------------------------------------------------------------- the hair salon
@@ -688,7 +825,7 @@ const brush = new Brush(farm);
 let grooming: { horse: Horse; start: number; facing: number; done: boolean; at: { x: number; y: number } | null; was: { x: number; y: number } | null; tool: LookTool; side: number; run: number; x: number; ghost: THREE.Mesh | null; touch: { x: number; y: number; moved: boolean } | null; check: number; best: number; stuck: number; sideDone: boolean } | null = null;
 function groom(id: string): void {
   const h = horses.get(id);
-  if (!h || mode !== 'farm' || switching || meal || washing || grooming || sleeping || teething || watch) return;
+  if (!h || mode !== 'farm' || switching || meal || grooming || sleeping || teething || watch) return;
   unlock();
   switching = true;
   void ui.wipe(() => {
@@ -906,27 +1043,7 @@ function groomStep(dt: number): void {
     if (g.tool !== 'paint') g.was = null;
   } else {
     const from = g.was ?? g.at, to = g.at;
-    const px = Math.hypot(to.x - from.x, to.y - from.y);
-    const parts = Math.min(8, Math.max(1, Math.ceil(px / 14)));
-    const depth = camera.position.distanceTo(h.position);
-    const a = new THREE.Vector3(), b = new THREE.Vector3();
-    let hit = false;
-    for (let i = 0; i < parts; i++) {
-      const p = (u: number): THREE.Vector2 => ndc(from.x + (to.x - from.x) * u, from.y + (to.y - from.y) * u);
-      ray.setFromCamera(p(i / parts), camera);
-      ray.ray.at(depth, a);
-      ray.setFromCamera(p((i + 1) / parts), camera);
-      ray.ray.at(depth, b);
-      hit = hair.brush(ray.ray, b.sub(a)) || hit;
-    }
-    const spot = hair.under(ray.ray, 0.3);
-    brush.move(ray.ray.at(spot ? spot.at.distanceTo(camera.position) - 0.06 : depth - 0.45, a), camera, (to.x - from.x) * 0.09, dt);
-    if (hit && px > 1.5) {
-      sound.brush(px / 10);
-      tick(false, 90);
-      h.happy = Math.max(h.happy, 0.35);
-      if (Math.random() < dt * 5) bits.emit('heart', a.clone(), new THREE.Vector3((Math.random() - 0.5) * 0.5, 0.8, 0), { color: ['#ff5f8f', '#ff9dbb'][Math.floor(Math.random() * 2)]!, size: 0.2, life: 1.1 });
-    }
+    stroke(h, from, to, dt);
     g.was = { ...to };
   }
   if (g.done || g.tool !== 'brush') return;
@@ -967,7 +1084,7 @@ let dusk = 0; // 0 day … 1 night, on its way to where it should be
 let sleeping: { horse: Horse; blanket: Blanket; holder: THREE.Group; phase: 'tuck' | 'dream' | 'morning'; t: number; dreams: Dream[]; made: number; caught: string[]; first: string; wait: number; plain: number; note: number } | null = null;
 function bedtime(id: string): void {
   const h = horses.get(id);
-  if (!h || mode !== 'farm' || switching || meal || washing || grooming || sleeping || teething || watch) return;
+  if (!h || mode !== 'farm' || switching || meal || grooming || sleeping || teething || watch) return;
   unlock();
   switching = true;
   void ui.wipe(() => {
@@ -1141,7 +1258,7 @@ const ui = new Ui({
     if (id && id !== 'sauce') tick();
     parlor.treat(id);
   },
-  wash,
+  pick,
   groom,
   look: (what) => {
     const g = grooming;
@@ -1221,7 +1338,7 @@ const ui = new Ui({
     hint();
   },
   serve,
-  leave: () => (mode === 'teeth' ? (sound.hose(false), endTeeth()) : mode === 'wash' ? endWash() : mode === 'groom' ? endGroom() : mode === 'sleep' ? endSleep() : leaveKitchen()),
+  leave: () => (mode === 'teeth' ? (sound.hose(false), endTeeth()) : mode === 'groom' ? endGroom() : mode === 'sleep' ? endSleep() : mode === 'farm' ? pick(null) : leaveKitchen()),
   sound: (on) => {
     save.sound = on;
     setSound(on);
@@ -1268,11 +1385,30 @@ async function install(): Promise<void> {
 }
 
 // ---------------------------------------------------------------- touch
-const orbit = { yaw: 0, pitch: 0.17, zoom: 1 };
+const orbit = { yaw: 0, pitch: 0.17, zoom: 1, at: new THREE.Vector3() };
+/** Two fingers, or the right mouse button: this is about the camera, until everything is let go. */
+let steering = false;
+let steered = 0;
+function steer(dx: number, dy: number): void {
+  orbit.yaw = THREE.MathUtils.clamp(orbit.yaw - dx * 0.0055, -1.15, 1.15);
+  orbit.pitch = THREE.MathUtils.clamp(orbit.pitch + dy * 0.004, 0.06, 0.62);
+  steered = clock.value;
+}
+/** Zoom towards what is under the fingers, so it stays there. */
+function zoomAt(x: number, y: number, k: number): void {
+  const zoom = THREE.MathUtils.clamp(orbit.zoom * k, 0.4, 1.35), s = zoom / orbit.zoom;
+  ray.setFromCamera(ndc(x, y), camera);
+  const facing = camera.getWorldDirection(new THREE.Vector3());
+  const p = ray.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(facing, cam.at), new THREE.Vector3());
+  if (p) orbit.at.addScaledVector(p.sub(cam.at), 1 - s);
+  orbit.zoom = zoom;
+  orbit.at.clampLength(0, 7 * Math.max(0, 1 - zoom));
+  orbit.at.y = THREE.MathUtils.clamp(orbit.at.y, -1.1, 0.6);
+  steered = clock.value;
+}
 const cam = { at: new THREE.Vector3(0, 1.4, -0.4), dist: 13, pitch: 0.17, yaw: 0 };
 const pointers = new Map<number, { x: number; y: number }>();
 let press: { x: number; y: number; moved: number; horse: Horse | null; petting: number } | null = null;
-let pinch = 0;
 const ndc = (x: number, y: number): THREE.Vector2 => new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2);
 const ray = new THREE.Raycaster();
 function horseAt(x: number, y: number): Horse | null {
@@ -1290,11 +1426,11 @@ function horseAt(x: number, y: number): Horse | null {
   }
   return best;
 }
-/** While washing or styling: does a finger here mean "turn it", rather than "use this on it"? */
+/** While styling: does a finger here mean "turn it", rather than "use this on it"? */
 function beside(x: number, y: number): boolean {
-  const t = washing ?? grooming!, h = t.horse;
+  const t = grooming!, h = t.horse;
   // This side is finished: every swipe shows the next one.
-  if (t.sideDone && !t.done && (washing || grooming!.tool === 'brush')) return true;
+  if (t.sideDone && !t.done && t.tool === 'brush') return true;
   if (grooming?.tool === 'braid') return false;
   if (grooming?.tool === 'paint') {
     return !HOOVES.some((_, i) => {
@@ -1321,32 +1457,38 @@ canvas.addEventListener('pointerdown', (e) => {
     if (teething) teething.at = { x: e.clientX, y: e.clientY - LIFT };
     return;
   }
-  if (mode === 'wash' || mode === 'groom') {
-    if (pointers.size > 1) {
-      // A second finger: this is about turning, not washing.
-      if (washing) washing.at = null;
-      else groomTouch('cancel', e.clientX, e.clientY);
+  if (mode === 'groom') {
+    if (pointers.size > 1 || e.button === 2) {
+      // A second finger: this is about turning, not styling.
+      groomTouch('cancel', e.clientX, e.clientY);
       turning = true;
     } else turning = beside(e.clientX, e.clientY);
     if (turning) return;
-  }
-  if (mode === 'wash') {
-    if (washing) washing.at = { x: e.clientX, y: e.clientY - LIFT };
-    return;
   }
   if (mode === 'sleep') return sleepTouch('down', e.clientX, e.clientY);
   if (mode === 'groom') {
     if (pointers.size === 1) groomTouch('down', e.clientX, e.clientY);
     return;
   }
+  if (pointers.size > 1 || e.button === 2) {
+    steering = true;
+    using = landed = null;
+    if (press?.horse?.activity === 'petted') press.horse.stop();
+    press = null;
+    return;
+  }
+  if (tool) {
+    landed = { x: e.clientX, y: e.clientY, at: performance.now() / 1000 };
+    return;
+  }
   if (pointers.size === 1) press = { x: e.clientX, y: e.clientY, moved: 0, horse: horseAt(e.clientX, e.clientY), petting: 0 };
-  else press = null;
-  pinch = 0;
 });
 canvas.addEventListener('pointermove', (e) => {
   const p = pointers.get(e.pointerId);
   if (!p) return;
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  const other = pointers.size === 2 ? [...pointers].find(([id]) => id !== e.pointerId)![1] : null;
+  const apart = other ? Math.hypot(p.x - other.x, p.y - other.y) : 0;
   p.x = e.clientX;
   p.y = e.clientY;
   if (mode === 'kitchen') {
@@ -1359,20 +1501,23 @@ canvas.addEventListener('pointermove', (e) => {
     return;
   }
   if (turning) return turnHorse(dx / pointers.size);
-  if (mode === 'wash') {
-    if (washing?.at) washing.at = { x: e.clientX, y: e.clientY - LIFT };
-    return;
-  }
   if (mode === 'sleep') return sleepTouch('move', e.clientX, e.clientY);
   if (mode === 'groom') {
     if (pointers.size === 1) groomTouch('move', e.clientX, e.clientY);
     return;
   }
-  if (pointers.size === 2) {
-    const [a, b] = [...pointers.values()] as [{ x: number; y: number }, { x: number; y: number }];
-    const d = Math.hypot(a.x - b.x, a.y - b.y);
-    if (pinch) orbit.zoom = THREE.MathUtils.clamp(orbit.zoom * (pinch / d), 0.55, 1.35);
-    pinch = d;
+  if (steering) {
+    steer(dx / pointers.size, dy / pointers.size);
+    if (other && apart > 20) zoomAt((p.x + other.x) / 2, (p.y + other.y) / 2, apart / Math.max(20, Math.hypot(p.x - other.x, p.y - other.y)));
+    return;
+  }
+  if (landed) {
+    if (Math.hypot(e.clientX - landed.x, e.clientY - landed.y) > 9) startUsing(e.clientX, e.clientY);
+    return;
+  }
+  if (using) {
+    using.x = e.clientX;
+    using.y = e.clientY;
     return;
   }
   if (!press) return;
@@ -1394,11 +1539,17 @@ canvas.addEventListener('pointermove', (e) => {
     }
     return;
   }
-  orbit.yaw = THREE.MathUtils.clamp(orbit.yaw - dx * 0.0055, -1.15, 1.15);
-  orbit.pitch = THREE.MathUtils.clamp(orbit.pitch + dy * 0.004, 0.06, 0.62);
+  steer(dx, dy);
 });
+function choose(h: Horse): void {
+  selected = h.breed.id;
+  if (!h.busy) hop(h);
+  h.happy = 0.9;
+}
 const release = (e: PointerEvent): void => {
   if (!pointers.delete(e.pointerId)) return;
+  const steers = steering;
+  if (!pointers.size) steering = false;
   if (mode === 'kitchen') {
     kitchen.up();
     covered = kitchen.bread.sim.coverage();
@@ -1414,13 +1565,22 @@ const release = (e: PointerEvent): void => {
     if (!pointers.size) turning = false;
     return;
   }
-  if (mode === 'wash') {
-    if (washing && !pointers.size) washing.at = null;
-    return;
-  }
   if (mode === 'sleep') return sleepTouch('up', e.clientX, e.clientY);
   if (mode === 'groom') {
     if (!pointers.size) groomTouch(e.type === 'pointerup' ? 'up' : 'cancel', e.clientX, e.clientY);
+    return;
+  }
+  using = null;
+  const tapped = landed;
+  landed = null;
+  if (steers) return;
+  if (tool) {
+    // Tapping a horse is tapping a horse, whatever you're holding.
+    const h = tapped && e.type === 'pointerup' ? horseAt(tapped.x, tapped.y) : null;
+    if (h) {
+      pick(null);
+      choose(h);
+    }
     return;
   }
   if (press?.horse?.activity === 'petted') press.horse.stop();
@@ -1428,17 +1588,14 @@ const release = (e: PointerEvent): void => {
     const h = press.horse;
     if (!h) selected = null;
     else if (h.breed.id === selected) askJump(h);
-    else {
-      selected = h.breed.id;
-      hop(h);
-      h.happy = 0.9;
-    }
+    else choose(h);
   }
   press = null;
 };
 canvas.addEventListener('pointerup', release);
 canvas.addEventListener('pointercancel', release);
-canvas.addEventListener('wheel', (e) => (orbit.zoom = THREE.MathUtils.clamp(orbit.zoom * (1 + e.deltaY * 0.001), 0.55, 1.35)), { passive: true });
+canvas.addEventListener('wheel', (e) => zoomAt(e.clientX, e.clientY, Math.exp(THREE.MathUtils.clamp(e.deltaY, -120, 120) * 0.0012)), { passive: true });
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 function resize(): void {
   const w = innerWidth, h = innerHeight;
@@ -1453,15 +1610,12 @@ addEventListener('resize', resize);
 
 function aim(dt: number): void {
   const wide = Math.max(0.62, Math.min(1.25, 0.5 / camera.aspect));
-  const want = new THREE.Vector3(0, 1.75, -0.9);
+  const want = new THREE.Vector3(0, 1.75, -0.9).add(orbit.at);
   let dist = 12.6 * wide, pitch = orbit.pitch, yaw = orbit.yaw;
   if (watch && clock.value > watch.until) watch = null;
   if (watch) {
     want.copy(watch.at);
     dist = 13.6 * wide;
-  } else if (washing) {
-    want.copy(WASH_AT).setY(1.05);
-    dist = 7.4 * wide;
   } else if (teething) {
     teething.horse.point('head', [0, 1.62, 1.15], want);
     dist = (teething.done > 1.1 ? 2.1 : 1.55) * wide;
@@ -1501,10 +1655,11 @@ function aim(dt: number): void {
     dist = 7.6 * wide;
   }
   dist *= orbit.zoom;
-  const k = 1 - Math.exp(-dt * 3.4);
+  // Fingers steer directly; everything else glides.
+  const k = 1 - Math.exp(-dt * (clock.value - steered < 0.25 ? 22 : 3.4));
   cam.at.lerp(want, k);
   cam.dist += (dist - cam.dist) * k;
-  // Fingers steer directly; the meal's own angle glides in and out.
+  // The meal's own angle glides in and out.
   const free = !meal && !grooming && Math.abs(cam.pitch - pitch) < 0.06;
   cam.pitch += (pitch - cam.pitch) * (free ? 1 : k);
   cam.yaw += (yaw - cam.yaw) * (free ? 1 : k);
@@ -1535,11 +1690,11 @@ function step(dt: number): void {
     h.update(dt);
   }
   personalSpace(dt);
-  washStep(dt);
+  careStep(dt);
   groomStep(dt);
   sleepStep(dt);
   teethStep(dt);
-  if (washing?.horse.activity === 'shake') for (let i = 0; i < 3; i++) shakeDrops(washing.horse);
+  for (const h of tended.keys()) if (h.activity === 'shake') for (let i = 0; i < 3; i++) shakeDrops(h);
   meal?.food.update(dt);
   meadow.update(dt);
   for (let i = rainbows.length - 1; i >= 0; i--) {
@@ -1577,10 +1732,10 @@ if (isNativeApp()) {
     App.addListener('backButton', () => {
       if (ui.settingsOpen) ui.closeSettings();
       else if (mode === 'kitchen' || mode === 'parlor') leaveKitchen();
-      else if (mode === 'wash') endWash();
       else if (mode === 'teeth') endTeeth();
       else if (mode === 'groom') endGroom();
       else if (mode === 'sleep') endSleep();
+      else if (tool) pick(null);
       else if (selected) selected = null;
       else void App.exitApp();
     }),
@@ -1590,32 +1745,99 @@ if (isNativeApp()) {
 resize();
 aim(1);
 let before = performance.now();
-/** A phone that can't keep up gets fewer pixels instead of a stutter. */
-let slow = 0, frames = 0;
-function pace(ms: number): void {
-  if (ms > 200) return; // came back from the background
-  frames++;
-  if (ms > 25) slow++;
-  if (frames < 120) return;
-  const ratio = renderer.getPixelRatio();
-  if (slow > 60 && ratio > 1) {
-    renderer.setPixelRatio(Math.max(1, ratio - 0.35));
-    resize();
-  }
-  frames = slow = 0;
+/**
+ * How much there is to draw, from everything to what an old phone can manage: pixels, how many frames
+ * a shadow may last, and how thick the grass is. Found out in the first seconds and remembered.
+ */
+const TIERS: { ratio: number; shadow: number; grass: number }[] = [
+  { ratio: MAX_RATIO, shadow: 1, grass: 1 },
+  { ratio: 2, shadow: 1, grass: 1 },
+  { ratio: 1.65, shadow: 2, grass: 0.7 },
+  { ratio: 1.3, shadow: 2, grass: 0.45 },
+  { ratio: 1, shadow: 3, grass: 0.3 },
+];
+const TIER = 'unicorn-farm-tier';
+let tier = LIFT ? 1 : 0;
+try {
+  const [build, n] = (localStorage.getItem(TIER) ?? '').split(' ');
+  if (build === String(BUILD) && TIERS[Number(n)]) tier = Number(n);
+} catch { /* no storage: find out again */ }
+renderer.shadowMap.autoUpdate = false;
+function setTier(n: number): void {
+  tier = n;
+  renderer.setPixelRatio(Math.min(TIERS[n]!.ratio, window.devicePixelRatio || 1));
+  meadow.lush(TIERS[n]!.grass);
+  resize();
+  try { localStorage.setItem(TIER, `${BUILD} ${n}`); } catch { /* fine */ }
 }
+setTier(tier);
+let times: number[] = [], calm = 0, last = 0, wasted = 0, settled = false;
+function pace(ms: number): void {
+  // Not while something is opening, or just back from the background.
+  if (switching || ui.covering) calm = 45;
+  if (settled || ms > 250 || calm-- > 0) return;
+  times.push(ms);
+  if (times.length < 50) return;
+  const median = times.sort((a, b) => a - b)[25]!;
+  times = [];
+  // Fewer pixels didn't help? Then they aren't the trouble (a battery saver, say): give them back.
+  if (last && median > last * 0.9) {
+    if (++wasted >= 2) {
+      setTier(Math.max(LIFT ? 1 : 0, tier - 2));
+      settled = true;
+      return;
+    }
+  } else wasted = 0;
+  last = 0;
+  if (median > 20 && tier < TIERS.length - 1) {
+    last = median;
+    setTier(Math.min(TIERS.length - 1, tier + (median > 34 && !wasted ? 2 : 1)));
+    calm = 12;
+  }
+}
+let count = 0;
 renderer.setAnimationLoop((now: number) => {
   pace(now - before);
   const dt = Math.min(0.05, Math.max(0, (now - before) / 1000));
   before = now;
+  if (ui.covering) return;
   step(dt);
+  renderer.shadowMap.needsUpdate = count++ % TIERS[tier]!.shadow === 0 || switching;
   draw();
 });
 document.body.classList.remove('loading');
 // Only a build that really got this far counts as working; otherwise the updater rolls back.
 markAppReady();
-// Have both kitchens ready before anybody opens the door.
-void renderer.compileAsync(kitchen.scene, kitchen.camera).then(() => renderer.compileAsync(parlor.scene, parlor.camera));
+/**
+ * Have everything ready before anybody asks for it: the first time a phone draws something new it
+ * stops to think, and that is what a hitch is. These stay around, unseen, so it is never forgotten.
+ */
+async function warm(): Promise<void> {
+  const pause = (ms: number): Promise<unknown> => new Promise((r) => setTimeout(r, ms));
+  prepare();
+  await renderer.compileAsync(farm, camera);
+  await renderer.compileAsync(kitchen.scene, kitchen.camera);
+  await renderer.compileAsync(parlor.scene, parlor.camera);
+  // Lunch is served in the meadow, in another light.
+  await renderer.compileAsync(kitchen.scene, camera, farm);
+  await renderer.compileAsync(parlor.scene, camera, farm);
+  await pause(400);
+  const spare = new THREE.Group();
+  spare.visible = false;
+  farm.add(spare);
+  spare.add(new Rainbow(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(1, 0, 0), 1, 1).mesh, new Blanket().mesh);
+  for (const d of [DREAMS[0]!, null]) spare.add(new Dream(d, new THREE.Vector3(), 0).group);
+  for (const d of ['daisy', 'bow', 'star', 'leaf'] as const) spare.add(decorMesh(d));
+  await renderer.compileAsync(spare, camera, farm);
+  // One mouth at a time, in a quiet moment.
+  for (const h of horses.values()) {
+    await pause(700);
+    while (switching || using || h.airborne) await pause(300);
+    void h.mouth;
+    await renderer.compileAsync(h.root, camera, farm);
+  }
+}
+void warm();
 void look();
 // Back from the pocket: anything new since? (Not in the middle of an update.)
 let looked = Date.now();
@@ -1625,4 +1847,4 @@ document.addEventListener('visibilitychange', () => {
   void look();
 });
 
-if (import.meta.env.DEV) Object.assign(window, { game: { farm, step, draw, horses, save, kitchen, parlor, serveIce, cook, serve, askJump, rainbowJump, ui, orbit, bits, camera, renderer, wash, washing: () => washing, groom, grooming: () => grooming, brushTeeth, teething: () => teething, bedtime, sleeping: () => sleeping, getMuddy, select: (id: string | null) => (selected = id), pause: () => renderer.setAnimationLoop(null), hint, meal: () => meal, state: () => ({ mode, selected, meal: !!meal, covered }) } });
+if (import.meta.env.DEV) Object.assign(window, { game: { farm, step, draw, horses, save, kitchen, parlor, serveIce, cook, serve, askJump, rainbowJump, ui, orbit, bits, camera, renderer, tier: () => [tier, renderer.getPixelRatio(), settled], pick, tended, tool: () => tool, groom, grooming: () => grooming, brushTeeth, teething: () => teething, bedtime, sleeping: () => sleeping, getMuddy, select: (id: string | null) => (selected = id), pause: () => renderer.setAnimationLoop(null), hint, meal: () => meal, state: () => ({ mode, selected, meal: !!meal, covered }) } });

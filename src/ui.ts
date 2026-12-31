@@ -69,7 +69,8 @@ export interface UiEvents {
   flavour(id: FlavourId, on: boolean): void;
   treat(id: TreatId | null): void;
   jump(): void;
-  wash(id: string): void;
+  /** Take the hose or the brush in hand, or put it away. */
+  pick(what: 'hose' | 'brush' | null): void;
   groom(id: string): void;
   look(what: LookTool): void;
   color(i: number): void;
@@ -118,7 +119,12 @@ export class Ui {
       </div>
       <div class="note" role="status"></div>
       <div class="bubble" hidden></div>
+      <div class="progress" hidden><i></i></div>
       <section class="farm"></section>
+      <div class="tools" role="group" aria-label="Hose and brush">
+        <button data-pick="hose" aria-label="Hose">${ICON.hose}</button>
+        <button data-pick="brush" aria-label="Brush">${svg(BRUSH, 32)}</button>
+      </div>
       <section class="kitchen" hidden>
         <p class="hint"></p>
         <div class="tray spreads" role="group" aria-label="Spreads">
@@ -265,7 +271,7 @@ export class Ui {
         else on.treat(treat as TreatId);
         setTimeout(() => (flavour ? on.flavour(flavour as FlavourId, false) : on.treat(null)), 600);
       }
-      else if (action === 'wash') on.wash(id!);
+      else if (b.dataset.pick) on.pick(b.dataset.pick as 'hose' | 'brush');
       else if (action === 'groom') on.groom(id!);
       else if (action === 'sleep') on.sleep(id!);
       else if (action === 'teeth') on.teeth(id!);
@@ -300,9 +306,7 @@ export class Ui {
     const chosen = v.horses.find((h) => h.breed.id === v.selected);
     const face = (h: { breed: Breed; fuel: number }): string =>
       `<button class="face${h.breed.id === v.selected ? ' on' : ''}" data-do="select" data-id="${h.breed.id}" aria-label="${h.breed.name}, ${h.fuel} rainbows left" style="--fuel:${h.fuel / MAX_FUEL}"><img src="${this.portraits[h.breed.id] ?? ''}" alt=""></button>`;
-    const dirty = v.horses.find((h) => h.muddy);
-    const wild = dirty ? undefined : v.horses.find((h) => h.tangled);
-    const smelly = dirty || wild ? undefined : v.horses.find((h) => h.plaque);
+    const smelly = v.horses.find((h) => h.plaque);
     const next = v.next
       ? `<button class="face next${v.stars >= v.next.cost ? ' ready' : ''}" data-do="befriend" aria-label="Invite ${v.next.name}, ${v.next.kind}, for ${v.next.cost} stars" style="--fuel:${Math.min(1, v.stars / v.next.cost)}"><img src="${this.portraits[v.next.id] ?? ''}" alt=""><em>${ICON.star}${v.next.cost}</em></button>`
       : '';
@@ -317,20 +321,44 @@ export class Ui {
             <button class="act" data-do="jump" ${v.busy ? 'disabled' : ''}>${ICON.rainbow}Jump</button>
             <button class="act feed" data-do="makeBread" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${ICON.bread}Rugbrød</button>
             <button class="act sweet" data-do="makeIce" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${ICON.ice}Softice</button>
-            <button class="act${chosen.muddy ? ' wants' : ''}" data-do="wash" data-id="${chosen.breed.id}" ${v.busy || !chosen.muddy ? 'disabled' : ''}>${ICON.hose}${chosen.muddy ? 'Hose' : 'Clean'}</button>
-            <button class="act${chosen.tangled ? ' wants' : ''}" data-do="groom" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${svg(BRUSH, 32)}${chosen.tangled ? 'Brush' : 'Style'}</button>
+            <button class="act${chosen.muddy ? ' wants' : ''}" data-pick="hose" ${v.busy ? 'disabled' : ''}>${ICON.hose}Hose</button>
+            <button class="act" data-do="groom" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${svg(BRUSH, 32)}Style</button>
             <button class="act${chosen.plaque ? ' wants' : ''}" data-do="teeth" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${svg(TOOTH, 32)}Teeth</button>
             <button class="act" data-do="sleep" data-id="${chosen.breed.id}" ${v.busy ? 'disabled' : ''}>${svg(MOON, 32)}Bedtime</button>
           </div>
         </article>`
       : `<div class="faces">${v.horses.map(face).join('')}${next}</div>
          <div class="row">
-           ${dirty ? `<button class="quiet" data-do="wash" data-id="${dirty.breed.id}" ${v.busy ? 'disabled' : ''}>${ICON.hose}Hose ${dirty.breed.name}</button>` : wild ? `<button class="quiet" data-do="groom" data-id="${wild.breed.id}" ${v.busy ? 'disabled' : ''}>${svg(BRUSH, 32)}Brush ${wild.breed.name}</button>` : smelly ? `<button class="quiet" data-do="teeth" data-id="${smelly.breed.id}" ${v.busy ? 'disabled' : ''}>${svg(TOOTH, 32)}${smelly.breed.name}’s teeth</button>` : ''}
-           <button class="main" data-do="makeBread" data-id="${v.hungriest.id}" ${v.busy ? 'disabled' : ''}>${ICON.bread}${dirty || wild || smelly ? `Feed ${v.hungriest.name}` : `Rugbrød for ${v.hungriest.name}`}</button>
+           ${smelly ? `<button class="quiet" data-do="teeth" data-id="${smelly.breed.id}" aria-label="Brush ${smelly.breed.name}’s teeth" ${v.busy ? 'disabled' : ''}>${svg(TOOTH, 32)}Teeth</button>` : ''}
+           <button class="main" data-do="makeBread" data-id="${v.hungriest.id}" ${v.busy ? 'disabled' : ''}>${ICON.bread}${smelly ? `Feed ${v.hungriest.name}` : `Rugbrød for ${v.hungriest.name}`}</button>
            <button class="quiet cone" data-do="makeIce" data-id="${v.hungriest.id}" aria-label="Softice for ${v.hungriest.name}" ${v.busy ? 'disabled' : ''}>${ICON.ice}</button>
          </div>`;
   }
 
+  private toolsWere = '';
+  /** The two things you can pick up; a drop or a knot on them says somebody needs it. */
+  tools(held: 'hose' | 'brush' | null, show: boolean, mud: boolean, wild: boolean): void {
+    const key = [held, show, mud, wild].join();
+    if (key === this.toolsWere) return;
+    this.toolsWere = key;
+    this.root.classList.toggle('tooling', !!held);
+    this.q('.tools').classList.toggle('away', !show);
+    for (const [id, wanted] of [['hose', mud], ['brush', wild]] as const) {
+      const b = this.q(`.tools [data-pick="${id}"]`);
+      b.classList.toggle('on', held === id);
+      b.classList.toggle('wanted', wanted && held !== id);
+      b.setAttribute('aria-pressed', String(held === id));
+    }
+  }
+  /** How far along, right above the horse it is about. */
+  progress(at: { x: number; y: number } | null, share = 0, wet = true): void {
+    const b = this.q('.progress');
+    b.hidden = !at;
+    if (!at) return;
+    b.classList.toggle('wet', wet);
+    b.style.transform = `translate(${Math.min(innerWidth - 60, Math.max(60, at.x))}px, ${Math.max(90, at.y)}px) translate(-50%, -100%)`;
+    this.q('.progress i').style.transform = `scaleX(${Math.max(0.06, share)})`;
+  }
   kitchen(open: boolean, breed?: Breed): void {
     this.root.classList.toggle('cooking', open);
     this.q('.kitchen').hidden = !open;
@@ -462,12 +490,18 @@ export class Ui {
   /** Cover the screen, do something behind it, uncover. */
   async wipe(during: () => void): Promise<void> {
     const w = this.q('.wipe');
+    const frame = (): Promise<unknown> => new Promise((r) => requestAnimationFrame(r));
+    this.covering = true;
     w.classList.add('on');
-    await new Promise((r) => setTimeout(r, 330));
+    await new Promise((r) => setTimeout(r, 250));
     during();
-    await new Promise((r) => setTimeout(r, 60));
+    this.covering = false;
+    // Whatever takes a moment to appear for the first time does so behind the curtain.
+    for (let i = 0; i < 3; i++) await frame();
     w.classList.remove('on');
   }
+  /** The curtain is closing: nothing behind it needs to move. */
+  covering = false;
   get settingsOpen(): boolean {
     return this.q<HTMLDialogElement>('dialog').open;
   }

@@ -4,10 +4,13 @@ import { clock } from '../horse/materials';
 import type { Particles } from './fx';
 
 const RINGS = 22, SIDES = 7;
+/** The rubber hose behind the nozzle. */
+const BENDS = 26, ROUND = 10, THICK = 0.047, TAIL = -0.11;
 
 export class Hose {
   private readonly held = new THREE.Group();
   private readonly nozzle = new THREE.Group();
+  private readonly rubber: THREE.Mesh;
   private readonly water: THREE.Mesh;
   private readonly target = new THREE.Vector3();
   private on = 0;
@@ -27,8 +30,11 @@ export class Hose {
     part(0.07, 0.07, 0.05, -0.1, brass);
     this.held.add(this.nozzle);
     this.held.position.set(0.2, -1.02, -3.1);
-    const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0.02), new THREE.Vector3(0.03, -0.12, 0.2), new THREE.Vector3(0.2, -0.5, 0.35), new THREE.Vector3(0.1, -1.1, 0.4)]);
-    this.held.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.047, 10), rubber));
+    const tube = new THREE.CylinderGeometry(THICK, THICK, 1, ROUND, BENDS, true);
+    for (const n of ['position', 'normal']) (tube.getAttribute(n) as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
+    this.rubber = new THREE.Mesh(tube, rubber);
+    this.rubber.frustumCulled = false;
+    this.held.add(this.rubber);
     this.held.visible = false;
     camera.add(this.held);
 
@@ -90,10 +96,34 @@ export class Hose {
     this.water.visible = false;
   }
 
+  /** The rubber leaves the nozzle straight out of its back, wherever that points, and hangs down off the screen. */
+  private bend(): void {
+    const q = this.nozzle.quaternion;
+    const back = new THREE.Vector3(0, 0, -1).applyQuaternion(q), side = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+    const a = back.clone().multiplyScalar(-TAIL);
+    const curve = new THREE.CubicBezierCurve3(a, a.clone().addScaledVector(back, 0.34), new THREE.Vector3(a.x + back.x * 0.3 + 0.04, -0.62, 0.34), new THREE.Vector3(a.x * 0.5 + 0.1, -1.3, 0.4));
+    const p = this.rubber.geometry.getAttribute('position') as THREE.BufferAttribute, n = this.rubber.geometry.getAttribute('normal') as THREE.BufferAttribute;
+    const c = new THREE.Vector3(), t = new THREE.Vector3(), up = new THREE.Vector3(), out = new THREE.Vector3();
+    for (let i = 0, k = 0; i <= BENDS; i++) {
+      curve.getPoint(i / BENDS, c);
+      curve.getTangent(i / BENDS, t);
+      // Carried along from ring to ring, so it never twists.
+      side.addScaledVector(t, -side.dot(t)).normalize();
+      up.crossVectors(side, t);
+      for (let j = 0; j <= ROUND; j++, k++) {
+        const r = (j / ROUND) * Math.PI * 2;
+        out.copy(side).multiplyScalar(Math.cos(r)).addScaledVector(up, Math.sin(r));
+        n.setXYZ(k, out.x, out.y, out.z);
+        p.setXYZ(k, c.x + out.x * THICK, c.y + out.y * THICK, c.z + out.z * THICK);
+      }
+    }
+    p.needsUpdate = n.needsUpdate = true;
+  }
   update(): void {
     if (!this.held.visible) return;
     const aim = this.on ? this.target : this.camera.localToWorld(new THREE.Vector3(0, 0.2, -9));
     this.nozzle.lookAt(aim);
+    this.bend();
     this.water.visible = this.on > 0;
     if (!this.on) return;
     this.nozzle.updateWorldMatrix(true, false);
