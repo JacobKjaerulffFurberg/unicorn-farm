@@ -175,7 +175,7 @@ export function waffle(key: string, slant: [number, number], open: number, pitch
   return made;
 }
 
-function fluffGeometry(): THREE.BufferGeometry {
+export function fluffGeometry(): THREE.BufferGeometry {
   // Flødebolle: a thin chocolate dome on a wafer, with a pinch of coconut.
   const choc = mix('#3d1c10', '#7a4327'), wafer = mix('#c98a45', '#eebd78');
   const dome = Array.from({ length: 15 }, (_, i) => {
@@ -192,7 +192,7 @@ function fluffGeometry(): THREE.BufferGeometry {
   }
   return mergeGeometries(parts);
 }
-function waferGeometry(): THREE.BufferGeometry {
+export function waferGeometry(): THREE.BufferGeometry {
   // A rolled wafer with a chocolate stripe winding up it.
   const light = mix('#d99a50', '#f6cd8c');
   return painted(new THREE.CylinderGeometry(0.04, 0.04, 0.62, 28, 60, true).translate(0, 0.2, 0), (x, y, z, c) => {
@@ -201,7 +201,7 @@ function waferGeometry(): THREE.BufferGeometry {
     else light(c, turn);
   });
 }
-function starGeometry(): THREE.BufferGeometry {
+export function starGeometry(): THREE.BufferGeometry {
   const s = new THREE.Shape();
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * 6.2832 + 0.314, r = i % 2 ? 0.021 : 0.041;

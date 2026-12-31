@@ -3,7 +3,7 @@ import type { Breed } from './horse/breeds';
 import { SPREADS, spreadById, type SpreadId } from './kitchen/spreads';
 import type { ToppingId } from './kitchen/bread';
 import type { Held } from './kitchen/kitchen';
-import { FLAVOURS, type FlavourId, type TreatId } from './kitchen/softice';
+import { FLAVOURS, type FlavourId } from './kitchen/softice';
 import type { DecorId } from './horse/decor';
 import { MAX_FUEL, PAINTS } from './state';
 
@@ -19,6 +19,7 @@ export const ICON = {
   bread: svg('<path fill="#7a4a2c" stroke="#3f2214" stroke-width="1.500" d="M4 7.500C4 5 6 4 12 4s8 1 8 3.500V18c0 1.500-.8 2.200-2.200 2.200H6.200C4.800 20.200 4 19.500 4 18z"/><path fill="#f0cf95" d="M6.500 9c1.200-2.500 3-1.200 5-1.800 2.500-.8 5.500-.2 5.800 2.300.3 2-.6 2.700 0 4.500.7 2.400-1.300 3.700-3.500 3.200-2-.4-2.600.6-4.500.3-2.600-.4-3-2.300-2.500-4.200.3-1.500-1-2.700-.3-4.300z"/>'),
   ice: svg('<path fill="#e9a54f" stroke="#7d4316" stroke-width="1.400" stroke-linejoin="round" d="M7 13.500h10L12.600 22c-.3.6-.9.6-1.200 0z"/><path fill="#ff9dbb" stroke="#7d2f4c" stroke-width="1.400" stroke-linejoin="round" d="M12.500 1.500c.8 1.700 3.200 1.900 3 4.200 1.900.3 2.500 2.300 1.500 3.500 2.200.6 2.300 4.300-.2 4.300H7.200c-2.500 0-2.400-3.700-.2-4.300-1-1.700.1-3.300 1.900-3.500C8.800 3.600 11.700 3.800 12.500 1.500z"/><path fill="none" stroke="#fff" stroke-width="1.300" stroke-linecap="round" d="M9 10.800c2 .7 4.300.4 6-.4M10.300 7.300c1.200.4 2.500.2 3.500-.3"/>'),
   hose: svg('<path fill="#57b4ee" stroke="#1d6fae" stroke-width="1.500" stroke-linejoin="round" d="M12 2.800c3.500 4.700 6 7.900 6 11.300a6 6 0 01-12 0c0-3.400 2.500-6.600 6-11.300z"/><path fill="none" stroke="#fff" stroke-width="1.800" stroke-linecap="round" d="M9 14.500a3.200 3.200 0 002.300 2.700"/>'),
+  trash: `<svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#a9b7c4" stroke="#4d5b68" stroke-width="1.800" stroke-linejoin="round" d="M7 11h18l-1.700 16.500c-.1 1-.8 1.500-1.700 1.500H10.400c-.9 0-1.600-.5-1.700-1.500z"/><path fill="none" stroke="#4d5b68" stroke-width="1.800" stroke-linecap="round" d="M12.700 15.500l.6 9M19.300 15.500l-.6 9M16 15.500v9"/><path class="lid" fill="#c4d0da" stroke="#4d5b68" stroke-width="1.800" stroke-linejoin="round" d="M12.500 7V5c0-.9.600-1.500 1.500-1.500h4c.9 0 1.500.6 1.500 1.500v2M5 7h22v4H5z"/></svg>`,
   redo: svg('<path fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" d="M5 12a7 7 0 107-7H7.500M10.500 1.800L7.300 5l3.200 3.200"/>'),
 };
 const BRUSH = '<path fill="none" stroke="#c94777" stroke-width="5" stroke-linecap="round" d="M17.500 17.500L27 27"/><ellipse cx="11.500" cy="11.500" rx="7.500" ry="10" transform="rotate(-45 11.500 11.500)" fill="#ff7fa8" stroke="#c94777" stroke-width="1.500"/><path fill="#ffd24a" d="M11.500 16c-5-3.500-3.800-7.500-1.300-7.300.8.100 1.300.800 1.300 1.300 0-.5.5-1.200 1.300-1.300 2.500-.2 3.700 3.800-1.300 7.300z"/>';
@@ -47,17 +48,6 @@ const SNACK_ART: { id: ToppingId; name: string; art: string }[] = [
   { id: 'banana', name: 'Banana', art: '<circle cx="16" cy="16" r="12.500" fill="#f1d27b" stroke="#c9a03f" stroke-width="1.300"/><circle cx="16" cy="16" r="9.800" fill="#fff4cd"/><g fill="#8a5a2c"><ellipse cx="16" cy="11.800" rx="1.200" ry="2.200"/><ellipse cx="16" cy="11.800" rx="1.200" ry="2.200" transform="rotate(120 16 16)"/><ellipse cx="16" cy="11.800" rx="1.200" ry="2.200" transform="rotate(240 16 16)"/></g>' },
   { id: 'chocolate', name: 'Chocolate', art: '<g transform="rotate(-8 16 16)"><rect x="3" y="7" width="26" height="18" rx="2" fill="#5a2d18"/><g fill="#8b5030">${0}</g></g>'.replace('${0}', [0, 1, 2].flatMap((i) => [0, 1].map((k) => `<rect x="${5 + i * 7.700}" y="${9 + k * 7.500}" width="6.500" height="6.300" rx="1"/>`)).join('')) },
 ];
-const TREATS: { id: TreatId; name: string; art: string }[] = [
-  { id: 'sauce', name: 'Sauce', art: '<path fill="#5e2f1a" stroke="#351608" stroke-width="1.300" stroke-linejoin="round" d="M13.500 8h5l1 4c3 1.500 4 3.500 4 6v9c0 2-1 3-3 3h-9c-2 0-3-1-3-3v-9c0-2.500 1-4.500 4-6z"/><path fill="#ffcf73" stroke="#a4620f" stroke-width="1.200" stroke-linejoin="round" d="M15 1.500h2l1.500 6.500h-5z"/><path fill="#ffe9bf" d="M16 25.500c-4.500-3-3.500-6.500-1.400-6.400.8.1 1.200.600 1.400 1.200.2-.6.600-1.100 1.400-1.200 2.100-.1 3.100 3.400-1.400 6.400z"/>' },
-  { id: 'sprinkles', name: 'Sprinkles', art: `<g stroke-width="3.400" stroke-linecap="round">${[['#ff4f8b', 6, 9, 10, 6], ['#ffc01f', 15, 5, 19, 8], ['#3fa9f5', 24, 7, 26, 12], ['#3fc98a', 5, 17, 9, 19], ['#9466ea', 14, 14, 18, 13], ['#ff8a3d', 22, 18, 27, 18], ['#ff4f8b', 14, 21, 17, 24], ['#3fa9f5', 7, 26, 10, 23], ['#ffc01f', 21, 27, 25, 24]].map(([c, a, b, x, y]) => `<path stroke="${c}" d="M${a} ${b}L${x} ${y}"/>`).join('')}</g>` },
-  { id: 'stars', name: 'Stars', art: '' },
-  { id: 'raspberry', name: 'Berry', art: '' },
-  { id: 'fluff', name: 'Flødebolle', art: '<path fill="#5a2d18" stroke="#351608" stroke-width="1.300" d="M5 25C5 11 9 4 16 4s11 7 11 21z"/><path fill="#e9b268" stroke="#a4620f" stroke-width="1.200" d="M3.500 24.500h25c.6 3-1 4.500-3 4.500h-19c-2 0-3.600-1.500-3-4.500z"/><path fill="none" stroke="#a9694a" stroke-width="2.200" stroke-linecap="round" d="M9.500 18c.3-4 1.500-7 3.500-9"/><g stroke="#fff" stroke-width="1.700" stroke-linecap="round"><path d="M16 6.500l2 .5M19.500 9.500l1.500 1M15 10l1.700-.6M18.500 13l2-.3"/></g>' },
-  { id: 'wafer', name: 'Wafer', art: '<g transform="rotate(28 16 16)"><rect x="11.500" y="1.500" width="9" height="29" rx="3" fill="#f0c077" stroke="#a4620f" stroke-width="1.300"/><g stroke="#6b3a1f" stroke-width="3"><path d="M12 9l8-4M12 16.500l8-4M12 24l8-4"/></g></g>' },
-];
-TREATS[2]!.art = `<circle cx="8" cy="24" r="4" fill="#3fc98a"/><circle cx="25" cy="8" r="4" fill="#9466ea"/><circle cx="24.500" cy="25" r="3.400" fill="#ff8a3d"/>${TOPPINGS.find((t) => t.id === 'stars')!.art.replace(/<path fill="#6fbcf2".*?\/>/, '')}`;
-TREATS[3]!.art = SNACK_ART[0]!.art;
-
 const art32 = (list: { id: string; art: string }[], id: string): string => svg(list.find((x) => x.id === id)!.art, 32);
 const DREAM_ART: [string, string][] = [['bread', ICON.bread], ['rainbow', ICON.rainbow], ['star', art32(LOOKS, 'star')], ['cucumber', art32(TOPPINGS, 'cucumber')], ['bow', art32(LOOKS, 'bow')], ['daisy', art32(LOOKS, 'daisy')]];
 
@@ -65,9 +55,8 @@ export interface UiEvents {
   select(id: string | null): void;
   makeBread(id: string): void;
   makeIce(id: string): void;
-  /** A flavour or topping button goes down (true) or up. */
+  /** A flavour button goes down (true) or up. */
   flavour(id: FlavourId, on: boolean): void;
-  treat(id: TreatId | null): void;
   jump(): void;
   /** Take the hose or the brush in hand, or put it away. */
   pick(what: 'hose' | 'brush' | null): void;
@@ -115,6 +104,8 @@ export class Ui {
         <button class="round back" data-do="leave" aria-label="Back to the farm">${ICON.back}</button>
         <output class="stars" aria-label="Stars">${ICON.star}<b>0</b></output>
         <button class="update" data-do="installUpdate" hidden></button>
+        <div class="eater"><img alt=""><b></b></div>
+        <button class="round trash" aria-label="Throw it away: press and hold">${ICON.trash}</button>
         <button class="round gear" data-do="settings" aria-label="Settings">${ICON.gear}</button>
       </div>
       <div class="note" role="status"></div>
@@ -138,22 +129,14 @@ export class Ui {
           ${SNACK_ART.map((t) => `<button data-topping="${t.id}" class="tool"><i>${svg(t.art, 32)}</i><span>${t.name}</span></button>`).join('')}
         </div>
         <div class="row">
-          <button class="quiet" data-do="restart">${ICON.redo}Start over</button>
           <button class="main" data-do="serve">Serve</button>
         </div>
       </section>
       <section class="parlor" hidden>
-        <p class="hint"></p>
         <div class="tray flavours" role="group" aria-label="Flavours">
-          ${FLAVOURS.map((f) => `<button data-flavour="${f.id}"><i class="${f.id}" style="--c:${f.color}"></i><span>${f.name}</span></button>`).join('')}
+          ${FLAVOURS.map((f) => `<button data-flavour="${f.id}" aria-label="${f.name}"><i class="${f.id}" style="--c:${f.color}"></i></button>`).join('')}
         </div>
-        <div class="tray toppings treats" role="group" aria-label="On top">
-          ${TREATS.map((t) => `<button data-treat="${t.id}"><i>${svg(t.art, 32)}</i><span>${t.name}</span></button>`).join('')}
-        </div>
-        <div class="row">
-          <button class="quiet" data-do="restart">${ICON.redo}New cone</button>
-          <button class="main" data-do="serve">Serve</button>
-        </div>
+        <button class="give" data-do="serve" aria-label="Serve"><img alt="">${ICON.ice}</button>
       </section>
       <section class="wash" hidden>
         <p class="hint">Point the hose at the mud</p>
@@ -208,24 +191,42 @@ export class Ui {
     const parlor = this.q('.parlor');
     let held: { b: HTMLElement; id: number } | null = null;
     parlor.addEventListener('pointerdown', (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-flavour], [data-treat]');
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-flavour]');
       if (!b || held) return;
       held = { b, id: e.pointerId };
       b.classList.add('down');
       try { b.setPointerCapture(e.pointerId); } catch { /* already gone */ }
-      if (b.dataset.flavour) on.flavour(b.dataset.flavour as FlavourId, true);
-      else on.treat(b.dataset.treat as TreatId);
+      on.flavour(b.dataset.flavour as FlavourId, true);
     });
     const letGo = (e: PointerEvent): void => {
       if (!held || e.pointerId !== held.id) return;
       held.b.classList.remove('down');
-      if (held.b.dataset.flavour) on.flavour(held.b.dataset.flavour as FlavourId, false);
-      else on.treat(null);
+      on.flavour(held.b.dataset.flavour as FlavourId, false);
       held = null;
     };
     parlor.addEventListener('pointerup', letGo);
     parlor.addEventListener('pointercancel', letGo);
     parlor.addEventListener('contextmenu', (e) => e.preventDefault());
+    // Throwing it away takes a long press, so nobody does it by accident: the bin fills up meanwhile.
+    const trash = this.q('.trash');
+    let bin = 0;
+    const spare = (): void => {
+      clearTimeout(bin);
+      bin = 0;
+      trash.classList.remove('filling');
+    };
+    const fill = (): void => {
+      if (bin) return;
+      trash.classList.add('filling');
+      bin = window.setTimeout(() => {
+        spare();
+        on.restart();
+      }, 1100);
+    };
+    trash.addEventListener('pointerdown', fill);
+    for (const n of ['pointerup', 'pointercancel', 'pointerleave', 'blur', 'keyup']) trash.addEventListener(n, spare);
+    trash.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && fill());
+    trash.addEventListener('contextmenu', (e) => e.preventDefault());
     const groom = this.q('.groom');
     let carry: { x: number; y: number; out: boolean; id: number } | null = null;
     groom.addEventListener('pointerdown', (e) => {
@@ -263,15 +264,13 @@ export class Ui {
       else if (action === 'select') on.select(id ?? null);
       else if (action === 'makeBread') on.makeBread(id!);
       else if (action === 'makeIce') on.makeIce(id!);
-      else if (b.dataset.flavour || b.dataset.treat) {
+      else if (b.dataset.flavour) {
         // From a keyboard: one squirt per press.
         if (e.detail > 0) return;
-        const { flavour, treat } = b.dataset;
-        if (flavour) on.flavour(flavour as FlavourId, true);
-        else on.treat(treat as TreatId);
-        setTimeout(() => (flavour ? on.flavour(flavour as FlavourId, false) : on.treat(null)), 600);
+        const id = b.dataset.flavour as FlavourId;
+        on.flavour(id, true);
+        setTimeout(() => on.flavour(id, false), 600);
       }
-      else if (b.dataset.pick) on.pick(b.dataset.pick as 'hose' | 'brush');
       else if (action === 'groom') on.groom(id!);
       else if (action === 'sleep') on.sleep(id!);
       else if (action === 'teeth') on.teeth(id!);
@@ -359,28 +358,35 @@ export class Ui {
     b.style.transform = `translate(${Math.min(innerWidth - 60, Math.max(60, at.x))}px, ${Math.max(90, at.y)}px) translate(-50%, -100%)`;
     this.q('.progress i').style.transform = `scaleX(${Math.max(0.06, share)})`;
   }
+  /** Whose food this is: its face stays in view all the time. */
+  private eater(breed?: Breed): void {
+    if (!breed) return;
+    for (const img of this.root.querySelectorAll<HTMLImageElement>('.eater img, .give img')) img.src = this.portraits[breed.id] ?? '';
+    this.q('.eater b').textContent = breed.name;
+    this.q('.give').setAttribute('aria-label', `Serve ${breed.name}`);
+    this.q('.kitchen .main').innerHTML = `<img src="${this.portraits[breed.id] ?? ''}" alt="">Serve ${breed.name}`;
+  }
   kitchen(open: boolean, breed?: Breed): void {
     this.root.classList.toggle('cooking', open);
     this.q('.kitchen').hidden = !open;
     this.q('.farm').hidden = open;
-    if (open && breed) this.q('.kitchen .main').textContent = `Serve ${breed.name}`;
+    this.eater(breed);
   }
   parlor(open: boolean, breed?: Breed): void {
     this.root.classList.toggle('cooking', open);
     this.q('.parlor').hidden = !open;
     this.q('.farm').hidden = open;
-    if (open && breed) this.q('.parlor .main').textContent = `Serve ${breed.name}`;
+    this.eater(breed);
   }
-  /** What can be used now: more ice cream, toppings, the serve button. */
-  icing(flavour: FlavourId, pour: boolean, enough: boolean, text: string): void {
+  /** What can be used now: more ice cream, and handing it over. */
+  icing(flavour: FlavourId, pour: boolean, enough: boolean, done: boolean): void {
     for (const b of this.root.querySelectorAll<HTMLButtonElement>('[data-flavour]')) {
-      b.classList.toggle('on', b.dataset.flavour === flavour);
+      b.classList.toggle('on', b.dataset.flavour === flavour && pour);
       b.classList.toggle('off', !pour);
     }
-    for (const b of this.root.querySelectorAll<HTMLButtonElement>('[data-treat]')) b.classList.toggle('off', !enough);
-    this.q<HTMLButtonElement>('.parlor .main').disabled = !enough;
-    const h = this.q('.parlor .hint');
-    if (h.textContent !== text) h.textContent = text;
+    const give = this.q<HTMLButtonElement>('.give');
+    give.disabled = !enough;
+    give.classList.toggle('ready', enough && done);
   }
   washing(open: boolean): void {
     this.root.classList.toggle('washing', open);

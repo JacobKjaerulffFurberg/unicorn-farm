@@ -164,7 +164,7 @@ dialog .round { position: absolute; right: 14px; top: 14px; background: var(--pa
 .farm .row { gap: 10px; }
 .farm .row .main { white-space: nowrap; padding-inline: 8px; gap: 7px; }
 .farm .row .quiet { padding-inline: 14px; }
-.treats button, .snacks button { font-size: 12px; }
+.snacks button { font-size: 12px; }
 .act:nth-child(-n+3) { grid-column: span 4; }
 
 /* Hose and brush: always at hand, next to your thumb. */
@@ -182,3 +182,34 @@ dialog .round { position: absolute; right: 14px; top: 14px; background: var(--pa
 .progress { position: absolute; left: 0; top: 0; width: 92px; height: 18px; padding: 4px; border-radius: 9px; background: var(--paper); box-shadow: 0 2px 0 #0000001f; }
 .progress i { display: block; height: 100%; border-radius: 5px; background: #ff7fa8; transform-origin: left; transition: transform 0.2s; }
 .progress.wet i { background: #45aeea; }
+
+.cooking .tools, .washing .tools { display: none; }
+/* Who it is for. */
+.eater, .trash { display: none; }
+.cooking .eater { position: absolute; left: 50%; top: -4px; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; height: 60px; padding: 5px 20px 5px 5px; border-radius: 30px; background: var(--paper); box-shadow: 0 3px 0 #0000001f; font-size: 21px; }
+.eater img { height: 100%; aspect-ratio: 1; border-radius: 50%; }
+.eater b { padding-top: 4px; font-weight: 800; }
+.kitchen .main img { height: 42px; border-radius: 50%; margin: -5px 0 0; }
+/* The bin: far from everything else, and it wants a long press. */
+.cooking .trash { display: grid; position: relative; margin-left: auto; width: 52px; height: 52px; touch-action: none; user-select: none; -webkit-touch-callout: none; }
+.trash svg { width: 32px; height: 32px; position: relative; }
+.trash .lid { transform-origin: 85% 30%; transition: transform 0.2s; }
+.trash.filling .lid { transform: rotate(24deg); }
+@property --fill { syntax: '<number>'; inherits: true; initial-value: 0; }
+.trash::before { content: ''; position: absolute; inset: -6px; border-radius: 50%; background: conic-gradient(#ff4f6d calc(var(--fill) * 1turn), transparent 0); mask: radial-gradient(closest-side, transparent 81%, #000 82%); --fill: 0; transition: --fill 0.15s; }
+.trash.filling::before { --fill: 1; transition: --fill 1.1s linear; }
+/* Softice: four ice creams, and the horse that is waiting for one. */
+.parlor { flex-direction: row; justify-content: center; gap: 12px; padding-inline: 10px; }
+.parlor .flavours { flex: 1 1 0; width: auto; min-width: 0; max-width: 340px; height: 84px; padding: 7px; }
+.flavours button { justify-content: center; }
+.flavours i { transform: scale(1.14); }
+.flavours button:active i, .parlor .down i { transform: scale(1); }
+.give { position: relative; flex: none; width: 88px; height: 88px; padding: 6px; border-radius: 50%; background: #58b947; box-shadow: 0 5px 0 #37802b; touch-action: manipulation; transition: transform 0.08s, box-shadow 0.08s, opacity 0.25s; }
+.give img { display: block; width: 100%; height: 100%; border-radius: 50%; pointer-events: none; }
+.give svg { position: absolute; left: -9px; bottom: -5px; width: 46px; height: 46px; transform: rotate(16deg); filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff); }
+.give:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 1px 0 #37802b; }
+.give:disabled { opacity: 0.45; filter: saturate(0.3); }
+.give.ready { animation: give 1.3s infinite; }
+@keyframes give { 0%, 55%, 100% { transform: none; } 70% { transform: scale(1.09) rotate(-4deg); } 85% { transform: scale(1.03) rotate(4deg); } }
+@media (max-width: 380px) { .parlor { gap: 9px; } .parlor .flavours { height: 74px; padding: 5px; } .flavours i { transform: scale(0.96); } .give { width: 76px; height: 76px; } }
+@media (prefers-reduced-motion: reduce) { .give.ready { animation: none; } }

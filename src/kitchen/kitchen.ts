@@ -136,8 +136,18 @@ export class Kitchen {
     c.updateProjectionMatrix();
   }
 
+  /** Handed over: there is nothing here to come back to. */
+  private gone = true;
+  /** Come back to what was being made. Returns false if that is a new slice. */
+  open(): boolean {
+    this.up();
+    if (!this.gone && (Object.keys(this.bread.used).length || this.bread.toppings.length)) return true;
+    this.fresh();
+    return false;
+  }
   /** A fresh slice slides in. */
   fresh(): void {
+    this.gone = false;
     this.bread.dispose();
     this.bread = new Bread();
     this.listen();
@@ -154,6 +164,7 @@ export class Kitchen {
   take(): Bread {
     this.bread.tidy();
     this.bread.group.removeFromParent();
+    this.gone = true;
     return this.bread;
   }
 

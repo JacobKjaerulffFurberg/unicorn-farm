@@ -306,10 +306,11 @@ function cook(id: string): void {
   void ui.wipe(() => {
     mode = 'kitchen';
     selected = null;
-    kitchen.fresh();
-    kitchen.tool = { kind: 'finger' };
-    covered = 0;
-    ui.tool('finger');
+    if (!kitchen.open()) {
+      kitchen.tool = { kind: 'finger' };
+      covered = 0;
+      ui.tool('finger');
+    }
     ui.bubble(null);
     ui.kitchen(true, cookingFor);
     hint();
@@ -438,6 +439,9 @@ parlor.onLand = (heavy) => {
   tick(heavy, 50);
 };
 let purring: 'ice' | 'sauce' | null = null;
+/** The finger that is on a topping. */
+let topping: number | null = null;
+let idle = 0;
 function serveIce(id: string): void {
   if (switching || meal || grooming || sleeping || teething) return;
   switching = true;
@@ -447,7 +451,7 @@ function serveIce(id: string): void {
     mode = 'parlor';
     selected = null;
     ui.bubble(null);
-    parlor.fresh();
+    parlor.open();
     ui.parlor(true, cookingFor);
     iceHint();
     resize();
@@ -456,16 +460,16 @@ function serveIce(id: string): void {
 }
 function iceHint(): void {
   const { ice } = parlor;
-  ui.icing(parlor.flavour, parlor.canPour, parlor.enough, !ice.poured ? 'Hold to pour' : parlor.canPour && parlor.stage === 'pour' && ice.poured < 0.8 ? 'Keep holding' : parlor.stage === 'pour' ? (ice.poured < 1.15 ? 'Hold for a bigger one' : ice.poured < 2 ? 'Big! Bigger?' : parlor.canPour ? 'Huge! Even bigger?' : 'GIANT!') : ice.topped ? (ice.used.size > 2 ? 'What an ice cream!' : 'Hold a topping for more') : 'Now something on top');
-  // The lever shows where to press until the first ice cream is out.
-  if (ice.poured || parlor.busy) ui.cue(null);
-  else {
-    const p = parlor.grip.project(parlor.camera);
-    ui.cue('tap', (p.x * 0.5 + 0.5) * innerWidth, (0.5 - p.y * 0.5) * innerHeight);
-  }
+  ui.icing(parlor.flavour, parlor.canPour, parlor.enough, ice.topped);
+  const point = (p: THREE.Vector3): void => ui.cue('tap', (p.x * 0.5 + 0.5) * innerWidth, (0.5 - p.y * 0.5) * innerHeight);
+  // A hand shows where to press: first the lever, and after a while of nothing, the toppings.
+  if (!ice.poured && !parlor.busy) point(parlor.grip.project(parlor.camera));
+  else if (parlor.enough && !ice.topped && idle > 1.6) point(parlor.stand.where('sprinkles', parlor.camera));
+  else ui.cue(null);
 }
 function parlorStep(dt: number): void {
   parlor.update(dt);
+  idle = pointers.size || parlor.busy ? 0 : idle + dt;
   iceHint();
   if (parlor.busy !== purring) sound.machine((purring = parlor.busy));
   if (purring) tick(false, 70);
@@ -475,6 +479,8 @@ function leaveKitchen(after?: () => void): void {
   if (switching) return;
   switching = true;
   sound.machine((purring = null));
+  if (mode === 'parlor') parlor.letGo();
+  topping = null;
   ui.cue(null);
   void ui.wipe(() => {
     mode = 'farm';
@@ -1254,10 +1260,6 @@ const ui = new Ui({
     if (down) sound.tap();
     parlor.pick(id, down);
   },
-  treat: (id) => {
-    if (id && id !== 'sauce') tick();
-    parlor.treat(id);
-  },
   pick,
   groom,
   look: (what) => {
@@ -1452,7 +1454,16 @@ canvas.addEventListener('pointerdown', (e) => {
     if (pointers.size === 1) kitchen.down(ndc(e.clientX, e.clientY));
     return;
   }
-  if (mode === 'parlor') return parlor.hold(true);
+  if (mode === 'parlor') {
+    const what = topping !== null ? null : parlor.stand.under(ndc(e.clientX, e.clientY), parlor.camera);
+    if (what) {
+      topping = e.pointerId;
+      sound.tap();
+      tick();
+      parlor.treat(what);
+    } else if (topping === null) parlor.hold(true);
+    return;
+  }
   if (mode === 'teeth') {
     if (teething) teething.at = { x: e.clientX, y: e.clientY - LIFT };
     return;
@@ -1495,7 +1506,7 @@ canvas.addEventListener('pointermove', (e) => {
     if (pointers.size === 1) for (const c of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) kitchen.move(ndc(c.clientX, c.clientY));
     return;
   }
-  if (mode === 'parlor') return parlor.turn(dx);
+  if (mode === 'parlor') return e.pointerId === topping ? undefined : parlor.turn(dx);
   if (mode === 'teeth') {
     if (teething?.at) teething.at = { x: e.clientX, y: e.clientY - LIFT };
     return;
@@ -1556,7 +1567,13 @@ const release = (e: PointerEvent): void => {
     hint();
     return;
   }
-  if (mode === 'parlor') return parlor.hold(pointers.size > 0);
+  if (mode === 'parlor') {
+    if (e.pointerId === topping) {
+      topping = null;
+      parlor.treat(null);
+    } else if (!pointers.size) parlor.hold(false);
+    return;
+  }
   if (mode === 'teeth') {
     if (teething && !pointers.size) teething.at = null;
     return;

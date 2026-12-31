@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { woodTexture } from './kitchen';
-import { snackGeometry } from './snacks';
-import { FLAVOURS, FOOT, CONE, GIANT, Softice, waffle, type FlavourId, type TreatId } from './softice';
+import { Stand, TALL, WIDE } from './stand';
+import { FLAVOURS, FOOT, CONE, GIANT, Softice, type FlavourId, type TreatId } from './softice';
 
 const NOZZLE = 2.62;
 const ENOUGH = 0.3;
@@ -86,6 +86,9 @@ export class Parlor {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(27, 1, 0.1, 40);
   ice = new Softice();
+  readonly stand: Stand;
+  /** The last one has been handed over: there is nothing here to come back to. */
+  private gone = true;
   flavour: FlavourId = 'vanilla';
   stage: 'pour' | 'top' = 'pour';
   onLand?: (heavy: boolean) => void;
@@ -112,7 +115,7 @@ export class Parlor {
   /** How far the neck is stretched. */
   private raise = 0;
   private readonly lift: THREE.Mesh;
-  private view = { width: 1, height: 1, free: [0, 1] as [number, number] };
+  private view = { width: 1, height: 1, free: [0, 1] as [number, number], wide: 1, base: 1 };
 
   constructor(env: THREE.Texture) {
     const s = this.scene;
@@ -141,13 +144,15 @@ export class Parlor {
     tiles.repeat.set(3.4, 3.4);
     put(new THREE.PlaneGeometry(16, 16), new THREE.MeshStandardMaterial({ map: tiles, roughness: 0.35, envMapIntensity: 0.5 }), 0, 4, -2).castShadow = false;
     const wood = woodTexture('#eec08c', '#b07a44', 1);
-    const counter = put(new RoundedBoxGeometry(16, 0.4, 9, 4, 0.1), new THREE.MeshStandardMaterial({ map: wood, roughness: 0.55 }), 0, -0.2, 2.5);
+    const counter = put(new RoundedBoxGeometry(24, 0.4, 24, 4, 0.1), new THREE.MeshStandardMaterial({ map: wood, roughness: 0.55 }), 0, -0.2, 10);
     counter.castShadow = false;
 
     const enamel = (color: string): THREE.MeshPhysicalMaterial => new THREE.MeshPhysicalMaterial({ color, roughness: 0.34, clearcoat: 0.8, clearcoatRoughness: 0.14, envMapIntensity: 0.8 });
     const chrome = new THREE.MeshStandardMaterial({ color: '#f2f6fb', metalness: 0.95, roughness: 0.16, envMapIntensity: 1.5 });
     const pink = enamel('#ffb3cb'), white = enamel('#fff6f2'), gold = new THREE.MeshStandardMaterial({ color: '#ffcf73', metalness: 0.7, roughness: 0.25, envMapIntensity: 1.2 });
-    this.dress(put, enamel);
+    this.stand = new Stand(wood);
+    s.add(this.stand.group);
+    this.dress(put);
     // The machine: a unicorn with a nozzle for a snout.
     // Its neck can stretch, for very big ice creams.
     put(new RoundedBoxGeometry(1.9, 3.4, 0.9, 6, 0.24), pink, 0, 1.7, -1.15);
@@ -204,39 +209,9 @@ export class Parlor {
     s.add(this.ice.group);
   }
 
-  /** An ice cream shop has more in it than a machine: jars, berries, spare cones, lights. */
-  private dress(put: (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => THREE.Mesh, enamel: (c: string) => THREE.Material): void {
-    const s = this.scene, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), c = new THREE.Color();
-    const glass = new THREE.MeshPhysicalMaterial({ color: '#ffffff', transparent: true, opacity: 0.22, roughness: 0.05, clearcoat: 1, envMapIntensity: 1.6, depthWrite: false });
-    const fill = (g: THREE.BufferGeometry, n: number, x: number, y: number, z: number, r: number, h: number, colors: string[], dome = 0): void => {
-      const mesh = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ roughness: 0.3, envMapIntensity: 0.8, vertexColors: !!g.getAttribute('color') }), n);
-      for (let i = 0; i < n; i++) {
-        // Only the outside of a jar is worth filling.
-        const a = i * 2.4, up = i / n, d = up > 0.75 ? r * Math.sqrt((1 - up) * 4) : r;
-        v.set(x + Math.cos(a) * d, y + (up > 0.75 ? h + dome * (1 - (d / r) ** 2) : (up / 0.75) * h), z + Math.sin(a) * d);
-        mesh.setMatrixAt(i, m4.compose(v, q.random(), one));
-        mesh.setColorAt(i, c.set(colors[Math.floor(Math.random() * colors.length)]!));
-      }
-      s.add(mesh); // the soft shade below is shadow enough
-    };
-    const jar = (x: number, z: number, lid: string): void => {
-      put(new THREE.CylinderGeometry(0.27, 0.25, 0.7, 36, 1, true), glass, x, 0.36, z).castShadow = false;
-      put(new THREE.CylinderGeometry(0.25, 0.25, 0.02, 36), glass, x, 0.012, z);
-      put(new THREE.CylinderGeometry(0.29, 0.29, 0.09, 36), enamel(lid), x, 0.75, z);
-      put(new THREE.SphereGeometry(0.065, 18, 12), enamel(lid), x, 0.83, z);
-    };
-    const candy = ['#ff4f8b', '#ffc01f', '#3fa9f5', '#3fc98a', '#9466ea', '#ff8a3d', '#ffffff'];
-    fill(new THREE.SphereGeometry(0.048, 10, 8), 190, -1.4, 0.06, -0.5, 0.2, 0.46, candy);
-    jar(-1.4, -0.5, '#7cc4f2');
-    fill(new THREE.CapsuleGeometry(0.02, 0.07, 2, 6), 300, 1.42, 0.05, -0.75, 0.215, 0.42, candy);
-    jar(1.42, -0.75, '#ffb3cb');
-    // A bowl of raspberries, and a stack of cones waiting.
-    const bowl = [[0.0, 0], [0.14, 0], [0.17, 0.03], [0.29, 0.15], [0.335, 0.27], [0.318, 0.27], [0.27, 0.16], [0, 0.06]].map(([x, y]) => new THREE.Vector2(x, y));
-    put(new THREE.LatheGeometry(bowl, 44), enamel('#ffffff'), 1.28, 0, 0.35);
-    fill(snackGeometry('raspberry').clone().scale(1.7, 1.7, 1.7), 17, 1.28, 0.27, 0.35, 0.2, 0.02, ['#ffffff'], 0.13);
-    const { map, bump } = waffle('cone', [0.14, 1.144], 2.05, 0.082);
-    const wafer = new THREE.MeshStandardMaterial({ map, bumpMap: bump, bumpScale: 5, roughness: 0.7, side: THREE.DoubleSide });
-    for (let i = 0; i < 5; i++) put(new THREE.CylinderGeometry(0.03, 0.27, 0.68, 40, 1, true), wafer, -1.32, 0.36 + i * 0.085, 0.28);
+  /** Fairy lights, and soft shade where things stand. */
+  private dress(put: (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => THREE.Mesh): void {
+    const s = this.scene;
     // Fairy lights.
     const bulbs = ['#ffd76a', '#ff9dbb', '#9fe0ff', '#c9f0a0'];
     const wire = new THREE.CatmullRomCurve3(Array.from({ length: 13 }, (_, i) => new THREE.Vector3(-3 + i * 0.5, 4.62 - 0.26 * Math.abs(Math.sin((i / 4) * Math.PI)) - (i % 4 ? 0.08 : 0), -1.85)));
@@ -254,17 +229,22 @@ export class Parlor {
     g.fillStyle = r;
     g.fillRect(0, 0, 64, 64);
     const shade = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(dot), transparent: true, depthWrite: false });
-    for (const [x, z, w, d] of [[-1.4, -0.5, 0.9, 0.9], [1.42, -0.75, 0.9, 0.9], [1.28, 0.35, 0.75, 0.75], [-1.32, 0.28, 0.85, 0.85], [0, -1.1, 3, 1.9]] as const) {
+    for (const [x, z, w, d] of [[0, -1.1, 3, 1.9]] as const) {
       const o = put(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), shade, x, 0.004, z);
       o.castShadow = o.receiveShadow = false;
     }
+    const under = put(new THREE.PlaneGeometry(WIDE * 1.16, 2.3).rotateX(-Math.PI / 2), shade, 0, 0.004, 0);
+    under.castShadow = under.receiveShadow = false;
+    this.stand.group.add(under);
     this.shade = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 1.05).rotateX(-Math.PI / 2), shade);
     s.add(this.shade);
   }
   private shade!: THREE.Mesh;
 
   resize(width: number, height: number, free: [number, number]): void {
-    this.view = { width, height, free };
+    // The toppings stand along the bottom, always as big as fingers need them.
+    const wide = Math.min(width - 14, 470, (free[1] - free[0]) * 0.66);
+    this.view = { width, height, free: [free[0], free[1] - wide * TALL], wide, base: free[1] };
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.aim(1);
@@ -283,9 +263,32 @@ export class Parlor {
     this.eye.lerp(new THREE.Vector3(0, mid + dist * (top ? 0.2 : 0.07), z + dist), k);
     c.position.copy(this.eye);
     c.lookAt(this.look);
+    // Wherever the camera goes, the stand keeps its place on the screen, and stands on the counter there.
+    c.updateMatrixWorld();
+    const ray = new THREE.Vector3(0, 1 - (this.view.base / height) * 2, 0.5).unproject(c).sub(c.position).normalize();
+    if (ray.y > -0.02) return;
+    const g = this.stand.group, far = -c.position.y / ray.y;
+    g.position.copy(c.position).addScaledVector(ray, far);
+    g.scale.setScalar(((this.view.wide / height) * 2 * t * far * -ray.dot(c.getWorldDirection(new THREE.Vector3()).negate())) / WIDE);
+    // Its front edge, not its middle, belongs at the bottom.
+    g.position.z -= 0.9 * g.scale.x;
   }
 
+  /** Come back to what was being made, or start a new one. */
+  open(): void {
+    this.letGo();
+    if (this.gone || !this.ice.poured) this.fresh();
+  }
+  /** Nobody is touching anything any more. */
+  letGo(): void {
+    this.hold(false);
+    this.using = null;
+    this.fresher = this.last = false;
+    this.stand.press(null);
+  }
   fresh(): void {
+    this.gone = false;
+    this.stand.press(null);
     this.ice.dispose();
     this.ice = new Softice();
     this.ice.onLand = (heavy) => this.onLand?.(heavy);
@@ -303,6 +306,7 @@ export class Parlor {
   take(): Softice {
     this.ice.group.removeFromParent();
     this.ice.pouring = false;
+    this.gone = true;
     return this.ice;
   }
   private go(stage: 'pour' | 'top'): void {
@@ -333,6 +337,7 @@ export class Parlor {
   }
   /** A topping button goes down (or up). Down lets some fall at once; holding keeps it coming. */
   treat(id: TreatId | null): void {
+    this.stand.press(id);
     if (!id) {
       // A quick tap still gets its topping, even if the cone was on its way over.
       if (this.fresher) this.last = true;
@@ -432,6 +437,7 @@ export class Parlor {
       this.drip.scale.set(this.sauce, 4, this.sauce);
     }
     ice.update(dt);
+    this.stand.update(dt);
     this.aim(1 - Math.exp(-dt * 5));
   }
 }
